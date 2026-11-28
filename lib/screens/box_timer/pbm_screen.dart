@@ -9,9 +9,14 @@ import '../../widgets/seat_card.dart';
 import 'connection_dot.dart';
 import 'jam_status_bar.dart';
 import 'shared_helpers.dart';
+import 'team_sides_header.dart';
 import 'timer_view_switcher.dart';
 
 /// PBM center view — both teams' jammers side by side.
+///
+/// In landscape the jam status bar moves into the app bar (right side, so the
+/// offline pause/resume button stays under the thumb) to give the timers the
+/// vertical space.
 class PbmScreen extends StatelessWidget {
   final PenaltyEngine engine;
   final ValueChanged<AppRole>? onViewSelected;
@@ -21,79 +26,74 @@ class PbmScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<PenaltyBoxState>();
-    final accentColor = _computeAccent(state);
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final (first, second) = state.sideTeamIndexes;
+
+    Widget column(int teamIndex) => Expanded(
+      child: _PbmTeamColumn(
+        key: ValueKey('pbm-team-$teamIndex'),
+        teamIndex: teamIndex,
+        state: state,
+        showHeader: !isLandscape,
+      ),
+    );
 
     return DynamicBackground(
-      accentColor: accentColor,
+      accentColor: computeAccentFromSeats(state.seats),
       child: PopScope(
         canPop: true,
         child: Scaffold(
           backgroundColor: Colors.transparent,
           resizeToAvoidBottomInset: false,
-          appBar: _buildAppBar(context, state, engine),
+          appBar: _buildAppBar(context, state, isLandscape),
           body: RefreshIndicator(
             onRefresh: engine.reconnect,
             child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isPortrait =
-                    MediaQuery.of(context).orientation == Orientation.portrait;
-
-                return SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: SizedBox(
-                    height: constraints.maxHeight,
-                    child: SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          children: [
+              builder: (context, constraints) => SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: SizedBox(
+                  height: constraints.maxHeight,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: isLandscape ? 10 : 16,
+                      ),
+                      child: Column(
+                        children: [
+                          if (!isLandscape) ...[
                             JamStatusBar(state: state, engine: engine),
                             const SizedBox(height: 16),
-                            _BothJammersBanner(state: state),
-                            Expanded(
-                              child: isPortrait
-                                  ? Column(
-                                      children: [
-                                        Expanded(
-                                          child: _PbmTeamColumn(
-                                            teamIndex: 1,
-                                            state: state,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Expanded(
-                                          child: _PbmTeamColumn(
-                                            teamIndex: 2,
-                                            state: state,
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : Row(
-                                      children: [
-                                        Expanded(
-                                          child: _PbmTeamColumn(
-                                            teamIndex: 1,
-                                            state: state,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 16),
-                                        Expanded(
-                                          child: _PbmTeamColumn(
-                                            teamIndex: 2,
-                                            state: state,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
                           ],
-                        ),
+                          _BothJammersBanner(state: state),
+                          if (isLandscape) ...[
+                            TeamSidesHeader(state: state),
+                            const SizedBox(height: 8),
+                          ],
+                          Expanded(
+                            child: isLandscape
+                                ? Row(
+                                    children: [
+                                      column(first),
+                                      const SizedBox(width: 16),
+                                      column(second),
+                                    ],
+                                  )
+                                : Column(
+                                    children: [
+                                      column(first),
+                                      const SizedBox(height: 12),
+                                      column(second),
+                                    ],
+                                  ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
         ),
@@ -101,26 +101,30 @@ class PbmScreen extends StatelessWidget {
     );
   }
 
-  Color? _computeAccent(PenaltyBoxState state) {
-    return computeAccentFromSeats(state.seats);
-  }
-
   AppBar _buildAppBar(
     BuildContext context,
     PenaltyBoxState state,
-    PenaltyEngine engine,
+    bool isLandscape,
   ) {
+    final switcher = TimerViewSwitcher(
+      state: state,
+      onSelected: onViewSelected ?? state.setTimerView,
+    );
     return standardAppBar(
       context: context,
       leading: const Icon(Icons.arrow_back, color: Colors.white70),
+      // In landscape the signals button sits left of the status bar, so the
+      // pause/resume button alone holds the far right edge.
+      signalsAction: !isLandscape,
       title: Row(
         children: [
-          Expanded(
-            child: TimerViewSwitcher(
-              state: state,
-              onSelected: onViewSelected ?? state.setTimerView,
-            ),
-          ),
+          if (isLandscape)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: switcher,
+            )
+          else
+            Expanded(child: switcher),
           const SizedBox(width: 8),
           if (!engine.isLocal)
             Text(
@@ -129,6 +133,14 @@ class PbmScreen extends StatelessWidget {
             ),
           const SizedBox(width: 8),
           ConnectionDot(state: state),
+          if (isLandscape) ...[
+            const SizedBox(width: 8),
+            const SignalsHelperButton(),
+            const SizedBox(width: 8),
+            Expanded(
+              child: JamStatusBar(state: state, engine: engine, compact: true),
+            ),
+          ],
         ],
       ),
     );
@@ -138,25 +150,32 @@ class PbmScreen extends StatelessWidget {
 class _PbmTeamColumn extends StatelessWidget {
   final int teamIndex;
   final PenaltyBoxState state;
+  final bool showHeader;
 
-  const _PbmTeamColumn({required this.teamIndex, required this.state});
+  const _PbmTeamColumn({
+    super.key,
+    required this.teamIndex,
+    required this.state,
+    required this.showHeader,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final jammer = state.jammerSeat(teamIndex);
     final teamInfo = state.teamInfo(teamIndex);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        buildTeamHeader(
-          teamInfo.name,
-          teamInfo.fgColor,
-          teamInfo.bgColor,
-          teamInfo.glowColor,
-        ),
-        const SizedBox(height: 10),
-        Expanded(child: SeatCard(seat: jammer)),
+        if (showHeader) ...[
+          buildTeamHeader(
+            teamInfo.name,
+            teamInfo.fgColor,
+            teamInfo.bgColor,
+            teamInfo.glowColor,
+          ),
+          const SizedBox(height: 10),
+        ],
+        Expanded(child: SeatCard(seat: state.jammerSeat(teamIndex))),
       ],
     );
   }

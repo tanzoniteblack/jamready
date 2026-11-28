@@ -4,18 +4,31 @@ import '../../services/penalty_engine.dart';
 import '../../styles/text_styles.dart';
 
 /// Shared jam status bar shown across all game screens.
+///
+/// [compact] trims the vertical padding so the bar fits inside the app bar.
 class JamStatusBar extends StatelessWidget {
   final PenaltyBoxState state;
   final PenaltyEngine engine;
+  final bool compact;
 
-  const JamStatusBar({super.key, required this.state, required this.engine});
+  const JamStatusBar({
+    super.key,
+    required this.state,
+    required this.engine,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final running = state.jamRunning;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        compact ? 4 : 10,
+        compact ? 4 : 16,
+        compact ? 4 : 10,
+      ),
       decoration: BoxDecoration(
         color: running
             ? Colors.green.shade900.withValues(alpha: 0.4)
@@ -47,17 +60,19 @@ class JamStatusBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Text(
-            engine.isLocal
-                ? (running ? 'TIMERS RUNNING' : 'TIMERS PAUSED')
-                : (running ? 'JAM RUNNING' : 'BETWEEN JAMS'),
-            style: AppTextStyles.clockLabel.copyWith(
-              color: running ? Colors.greenAccent : Colors.white38,
-              fontSize: 13,
-              letterSpacing: 1.5,
+          Expanded(
+            child: Text(
+              engine.isLocal
+                  ? (running ? 'TIMERS RUNNING' : 'TIMERS PAUSED')
+                  : (running ? 'JAM RUNNING' : 'BETWEEN JAMS'),
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.clockLabel.copyWith(
+                color: running ? Colors.greenAccent : Colors.white38,
+                fontSize: 13,
+                letterSpacing: 1.5,
+              ),
             ),
           ),
-          const Spacer(),
           // Manual timer toggle for offline/local mode
           if (engine.isLocal)
             TextButton(

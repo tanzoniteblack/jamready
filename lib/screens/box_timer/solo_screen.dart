@@ -9,6 +9,7 @@ import '../../widgets/seat_card.dart';
 import 'connection_dot.dart';
 import 'jam_status_bar.dart';
 import 'shared_helpers.dart';
+import 'team_sides_header.dart';
 import 'timer_view_switcher.dart';
 
 /// Solo view — all seats for both teams.
@@ -50,7 +51,7 @@ class SoloScreen extends StatelessWidget {
                             children: [
                               JamStatusBar(state: state, engine: engine),
                               const SizedBox(height: 10),
-                              _SoloHeaderRow(state: state),
+                              TeamSidesHeader(state: state),
                               SizedBox(height: isLandscape ? 8.0 : 6.0),
                               Expanded(
                                 child: Row(
@@ -120,46 +121,6 @@ class SoloScreen extends StatelessWidget {
           ConnectionDot(state: state),
         ],
       ),
-    );
-  }
-}
-
-/// Team names over their columns, with a button between them that swaps
-/// which side each team is shown on.
-class _SoloHeaderRow extends StatelessWidget {
-  final PenaltyBoxState state;
-
-  const _SoloHeaderRow({required this.state});
-
-  Widget _header(int teamIndex, {required bool alignRight}) {
-    final info = state.teamInfo(teamIndex);
-    return buildTeamHeader(
-      info.name,
-      info.fgColor,
-      info.bgColor,
-      info.glowColor,
-      alignRight: alignRight,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final (left, right) = state.sideTeamIndexes;
-    return Row(
-      children: [
-        Expanded(child: _header(left, alignRight: false)),
-        IconButton(
-          key: const ValueKey('swap-sides'),
-          tooltip: 'Swap sides',
-          onPressed: state.swapSides,
-          icon: const Icon(Icons.swap_horiz, color: Colors.white70),
-          iconSize: 22,
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          constraints: const BoxConstraints(minHeight: 28),
-        ),
-        Expanded(child: _header(right, alignRight: true)),
-      ],
     );
   }
 }

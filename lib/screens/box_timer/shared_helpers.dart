@@ -7,10 +7,12 @@ import '../penalty_box_procedure_helper_screen.dart';
 const jammerBlockerDividerHeight = 7.0;
 
 /// Standard AppBar used across all box timer screens.
+/// Pass [signalsAction] false when [title] places [SignalsHelperButton] itself.
 AppBar standardAppBar({
   required BuildContext context,
   required Widget leading,
   required Widget title,
+  bool signalsAction = true,
 }) {
   return AppBar(
     toolbarHeight: 60,
@@ -23,22 +25,30 @@ AppBar standardAppBar({
       icon: leading,
       onPressed: () => Navigator.of(context).pop(),
     ),
-    actions: [
-      IconButton(
-        tooltip: 'Penalty box signals',
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const PenaltyBoxProcedureHelperScreen(),
-          ),
-        ),
-        icon: const Icon(Icons.record_voice_over_outlined),
-      ),
-    ],
+    actions: [if (signalsAction) const SignalsHelperButton()],
     flexibleSpace: Align(
       alignment: Alignment.bottomCenter,
       child: Container(height: 1, color: Colors.white.withValues(alpha: 0.1)),
     ),
   );
+}
+
+/// Opens the penalty box signals helper.
+class SignalsHelperButton extends StatelessWidget {
+  const SignalsHelperButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Penalty box signals',
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const PenaltyBoxProcedureHelperScreen(),
+        ),
+      ),
+      icon: const Icon(Icons.record_voice_over_outlined),
+    );
+  }
 }
 
 /// Builds a vertical stack of blocker seat cards.
