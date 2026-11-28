@@ -21,6 +21,7 @@ class SoloScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<PenaltyBoxState>();
+    final (left, right) = state.sideTeamIndexes;
 
     return DynamicBackground(
       accentColor: null,
@@ -49,12 +50,16 @@ class SoloScreen extends StatelessWidget {
                             children: [
                               JamStatusBar(state: state, engine: engine),
                               const SizedBox(height: 10),
+                              _SoloHeaderRow(state: state),
+                              SizedBox(height: isLandscape ? 8.0 : 6.0),
                               Expanded(
                                 child: Row(
                                   children: [
                                     Expanded(
                                       child: _SoloTeamColumn(
-                                        teamIndex: 1,
+                                        key: ValueKey('solo-team-$left'),
+                                        teamIndex: left,
+                                        onLeft: true,
                                         state: state,
                                         landscape: isLandscape,
                                         teamGap: teamGap,
@@ -63,7 +68,9 @@ class SoloScreen extends StatelessWidget {
                                     SizedBox(width: teamGap),
                                     Expanded(
                                       child: _SoloTeamColumn(
-                                        teamIndex: 2,
+                                        key: ValueKey('solo-team-$right'),
+                                        teamIndex: right,
+                                        onLeft: false,
                                         state: state,
                                         landscape: isLandscape,
                                         teamGap: teamGap,
@@ -117,14 +124,57 @@ class SoloScreen extends StatelessWidget {
   }
 }
 
+/// Team names over their columns, with a button between them that swaps
+/// which side each team is shown on.
+class _SoloHeaderRow extends StatelessWidget {
+  final PenaltyBoxState state;
+
+  const _SoloHeaderRow({required this.state});
+
+  Widget _header(int teamIndex, {required bool alignRight}) {
+    final info = state.teamInfo(teamIndex);
+    return buildTeamHeader(
+      info.name,
+      info.fgColor,
+      info.bgColor,
+      info.glowColor,
+      alignRight: alignRight,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (left, right) = state.sideTeamIndexes;
+    return Row(
+      children: [
+        Expanded(child: _header(left, alignRight: false)),
+        IconButton(
+          key: const ValueKey('swap-sides'),
+          tooltip: 'Swap sides',
+          onPressed: state.swapSides,
+          icon: const Icon(Icons.swap_horiz, color: Colors.white70),
+          iconSize: 22,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          constraints: const BoxConstraints(minHeight: 28),
+        ),
+        Expanded(child: _header(right, alignRight: true)),
+      ],
+    );
+  }
+}
+
 class _SoloTeamColumn extends StatelessWidget {
   final int teamIndex;
+  final bool onLeft;
   final PenaltyBoxState state;
   final bool landscape;
   final double teamGap;
 
   const _SoloTeamColumn({
+    super.key,
     required this.teamIndex,
+    required this.onLeft,
     required this.state,
     this.landscape = false,
     required this.teamGap,
@@ -135,16 +185,9 @@ class _SoloTeamColumn extends StatelessWidget {
     final jammer = state.jammerSeat(teamIndex);
     final blockers = state.blockerSeats(teamIndex);
     final teamInfo = state.teamInfo(teamIndex);
-    final header = buildTeamHeader(
-      teamInfo.name,
-      teamInfo.fgColor,
-      teamInfo.bgColor,
-      teamInfo.glowColor,
-    );
 
-    // Team 1 is always the left column: penalty button goes on the right (inside edge).
-    // Team 2 is always the right column: penalty button goes on the left (inside edge).
-    final penaltyOnLeft = teamIndex == 2;
+    // Penalty buttons sit on the inside edge, next to the other team.
+    final penaltyOnLeft = !onLeft;
 
     final rowGap = landscape ? 8.0 : 6.0;
     final columnGap = landscape ? 8.0 : 6.0;
@@ -152,8 +195,6 @@ class _SoloTeamColumn extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
-        SizedBox(height: rowGap),
         if (landscape) ...[
           Expanded(
             child: SeatCard(seat: jammer, penaltyOnLeft: penaltyOnLeft),
@@ -213,7 +254,7 @@ class _SoloTeamColumn extends StatelessWidget {
       height: jammerBlockerDividerHeight,
       child: LayoutBuilder(
         builder: (context, constraints) => Transform.translate(
-          offset: Offset(teamIndex == 1 ? 0 : -extension, 0),
+          offset: Offset(onLeft ? 0 : -extension, 0),
           child: OverflowBox(
             alignment: Alignment.centerLeft,
             minWidth: constraints.maxWidth + extension,

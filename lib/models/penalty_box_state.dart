@@ -145,6 +145,19 @@ class PenaltyBoxState extends ChangeNotifier {
     _ => null,
   };
 
+  /// Whether team 2 is shown on the left in two-team views. CRG's team order
+  /// says nothing about which side of the box each team sits on, so the
+  /// officials can flip it to match what they see.
+  bool sidesSwapped = false;
+
+  /// Team indexes in on-screen order: (left, right).
+  (int, int) get sideTeamIndexes => sidesSwapped ? (2, 1) : (1, 2);
+
+  void swapSides() {
+    sidesSwapped = !sidesSwapped;
+    notifyListeners();
+  }
+
   void setTimerView(AppRole newRole) {
     role = newRole;
     teamIndex = switch (newRole) {

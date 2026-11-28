@@ -119,17 +119,20 @@ Color? computeAccentFromSeats(Iterable<SkaterSeat> seats, [Color? teamColor]) {
 
 /// Builds a team header with color swatch and name.
 /// [fgColor] is the text color, [bgColor] is the swatch fill, [glowColor] the glow/shadow.
+/// [alignRight] mirrors the header so it hugs the right edge.
 Widget buildTeamHeader(
   String name,
   Color fgColor,
   Color bgColor,
-  Color glowColor,
-) {
+  Color glowColor, {
+  bool alignRight = false,
+}) {
   final darkText = fgColor.computeLuminance() < 0.22;
   final shadow = Shadow(color: glowColor.withValues(alpha: 0.8), blurRadius: 8);
   return SizedBox(
     height: 28,
     child: Row(
+      textDirection: alignRight ? TextDirection.rtl : TextDirection.ltr,
       children: [
         Container(
           width: 8,
@@ -139,7 +142,9 @@ Widget buildTeamHeader(
         const SizedBox(width: 6),
         Expanded(
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: alignRight
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
             child: Container(
               padding: darkText
                   ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
