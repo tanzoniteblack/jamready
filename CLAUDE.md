@@ -16,6 +16,11 @@ There are two test directories, `test` and `integration_test`. `integration_test
 How to run them during development:
 - Unit/widget tests: `flutter test`.
 - Find a device with `flutter devices` (don't truncate the output). Use an emulator that's already running; launch one with `flutter emulators --launch <id>` only if none is. If `adb` isn't on the PATH, look for it at `$ANDROID_HOME/platform-tools/adb`, `$ANDROID_SDK_ROOT/platform-tools/adb`, `~/Library/Android/sdk/platform-tools/adb` (the default Android Studio/IntelliJ SDK location on macOS), or `/opt/homebrew/bin/adb`.
+- Before running an app integration suite on an emulator, make sure it is in portrait. If it was left in landscape, the portrait-only screens don't fit and the tests fail. `user_rotation` is ignored while auto-rotate is on, so turn auto-rotate off and lock portrait:
+  ```bash
+  adb -s <id> shell settings put system accelerometer_rotation 0
+  adb -s <id> shell settings put system user_rotation 0
+  ```
 - For scoreboard suites, use ONE version: the newest tag from `docker images crg-scoreboard` (e.g. `v2027.1`). Never run a scoreboard suite with a bare `flutter test`, because that starts no CRG server. The runner scripts start it in Docker.
 - Run all scoreboard versions (`make test-scoreboards`, `scripts/test-scoreboards.sh`) only when asked or when preparing a release, not during development.
 
