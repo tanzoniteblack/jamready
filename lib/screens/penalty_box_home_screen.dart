@@ -77,27 +77,73 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
         'http://${_hostController.text.trim()}:${_portController.text.trim()}';
     engine.connect(url);
 
-    // Wait for team names to arrive, with a 3-second timeout fallback. The
-    // role selector reads names from state, so later updates still show up.
+    // Wait for team names to arrive, with a 3-second timeout. The role
+    // selector reads names from state, so later updates still show up.
     _teamNameListener = () {
       if (state.teamNamesFromRemote) _advanceToRoleSelector();
     };
     state.addListener(_teamNameListener!);
-    _teamNameTimer = Timer(const Duration(seconds: 3), _advanceToRoleSelector);
-
-    if (mounted) setState(() => _isLoading = false);
+    _teamNameTimer = Timer(const Duration(seconds: 3), _onConnectTimeout);
   }
 
-  void _advanceToRoleSelector() {
+  void _stopWaitingForTeams() {
     _teamNameTimer?.cancel();
     _teamNameTimer = null;
     if (_teamNameListener != null) {
       _previewState?.removeListener(_teamNameListener!);
       _teamNameListener = null;
     }
-    if (!mounted) return;
-    setState(() => _showRoleSelector = true);
   }
+
+  void _advanceToRoleSelector() {
+    _stopWaitingForTeams();
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _showRoleSelector = true;
+    });
+  }
+
+  /// Connected but no team names yet: carry on, they show up when they land.
+  /// Not connected: ask whether to try another address or play offline.
+  Future<void> _onConnectTimeout() async {
+    if (_previewEngine?.isLocal == false) return _advanceToRoleSelector();
+
+    _disposePreview();
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    final startLocal = await _showNoServerDialog();
+    if (startLocal == true && mounted) await _goOffline();
+  }
+
+  Future<bool?> _showNoServerDialog() => showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        'No server found',
+        style: TextStyle(color: Colors.white),
+      ),
+      content: Text(
+        'Could not reach a scoreboard at '
+        '${_hostController.text.trim()}:${_portController.text.trim()}.',
+        style: const TextStyle(color: Colors.white70),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('BACK'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: TextButton.styleFrom(foregroundColor: Colors.orange),
+          child: const Text('START LOCAL'),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _goOffline() async {
     await _saveSettings();
@@ -123,12 +169,7 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
   }
 
   void _disposePreview() {
-    _teamNameTimer?.cancel();
-    _teamNameTimer = null;
-    if (_teamNameListener != null) {
-      _previewState?.removeListener(_teamNameListener!);
-      _teamNameListener = null;
-    }
+    _stopWaitingForTeams();
     _previewEngine?.dispose();
     _previewEngine = null;
     _previewState = null;
