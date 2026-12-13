@@ -128,10 +128,10 @@ class _SeatCardState extends State<SeatCard>
     // State transition side-effects
     if (_lastState != seatState) {
       if (seatState == SeatState.standing && _lastState == SeatState.running) {
-        HapticFeedback.mediumImpact();
+        HapticFeedback.heavyImpact();
         Future.delayed(
           const Duration(milliseconds: 150),
-          HapticFeedback.mediumImpact,
+          HapticFeedback.heavyImpact,
         );
       } else if (seatState == SeatState.done) {
         Vibration.vibrate(duration: 600);
