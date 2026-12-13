@@ -214,11 +214,13 @@ void main() {
 
     BoxDecoration chip(String n) =>
         tester
-                .widget<AnimatedContainer>(
-                  find.ancestor(
-                    of: find.text('#$n').last,
-                    matching: find.byType(AnimatedContainer),
-                  ),
+                .widget<Container>(
+                  find
+                      .ancestor(
+                        of: find.text('#$n').last,
+                        matching: find.byType(Container),
+                      )
+                      .first,
                 )
                 .decoration
             as BoxDecoration;

@@ -13,7 +13,8 @@ class SkaterEntryResult {
 }
 
 /// Shows the skater picker. If [knownNumbers] is non-empty, displays a button
-/// grid first; a keyboard button falls back to keyboard entry. Numbers in
+/// grid first, where one tap on a number seats that skater; a keyboard button
+/// falls back to keyboard entry. Numbers in
 /// [onTrackNumbers] keep the team highlight; the rest are shown dimmed. The
 /// grid re-reads [onTrackNumbers] whenever [lineupChanges] notifies, so the
 /// highlight follows lineup updates while the picker is open.
@@ -62,7 +63,6 @@ class _SkaterEntryDialog extends StatefulWidget {
 class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
   final _controller = TextEditingController();
   late bool _keyboardMode;
-  String? _selectedNumber;
 
   @override
   void initState() {
@@ -84,15 +84,6 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
   }
 
   void _submitFromField() => _submitNumber(_controller.text.trim());
-
-  void _onChipTap(String number) {
-    // Second tap on the same chip confirms immediately (fast-operator shortcut).
-    if (_selectedNumber == number) {
-      _submitNumber(number);
-    } else {
-      setState(() => _selectedNumber = number);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -139,24 +130,25 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
 
             const SizedBox(height: 16),
 
-            if (_keyboardMode)
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 48,
-                      child: TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: Text(
-                          'CANCEL',
-                          style: AppTextStyles.buttonText.copyWith(
-                            color: Colors.white38,
-                            fontSize: 16,
-                          ),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: Text(
+                        'CANCEL',
+                        style: AppTextStyles.buttonText.copyWith(
+                          color: Colors.white38,
+                          fontSize: 16,
                         ),
                       ),
                     ),
                   ),
+                ),
+                // The grid seats on tap; only typed numbers need a button.
+                if (_keyboardMode) ...[
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
@@ -180,56 +172,8 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
                     ),
                   ),
                 ],
-              )
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 48,
-                      child: TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: Text(
-                          'CANCEL',
-                          style: AppTextStyles.buttonText.copyWith(
-                            color: Colors.white38,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: SizedBox(
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: _selectedNumber != null
-                            ? () => _submitNumber(_selectedNumber!)
-                            : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue.shade700,
-                          disabledBackgroundColor: Colors.white.withValues(
-                            alpha: 0.08,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Text(
-                          _selectedNumber != null
-                              ? 'CONFIRM #$_selectedNumber'
-                              : 'SELECT NUMBER',
-                          style: AppTextStyles.buttonText.copyWith(
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              ],
+            ),
           ],
         ),
       ),
@@ -286,17 +230,13 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
         ...numbers.map(
           (n) => _NumberChip(
             number: n,
-            selected: _selectedNumber == n,
             onTrack: onTrack.contains(n),
-            onTap: () => _onChipTap(n),
+            onTap: () => _submitNumber(n),
           ),
         ),
         // Keyboard chip = type a number manually
         GestureDetector(
-          onTap: () => setState(() {
-            _keyboardMode = true;
-            _selectedNumber = null;
-          }),
+          onTap: () => setState(() => _keyboardMode = true),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
@@ -314,7 +254,6 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
 
 class _NumberChip extends StatelessWidget {
   final String number;
-  final bool selected;
 
   /// Known to be on the track; otherwise dimmed like the keyboard chip.
   final bool onTrack;
@@ -322,20 +261,13 @@ class _NumberChip extends StatelessWidget {
 
   const _NumberChip({
     required this.number,
-    required this.selected,
     required this.onTrack,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final (background, border, text) = selected
-        ? (
-            Colors.blue.withValues(alpha: 0.35),
-            Colors.blue.shade300,
-            Colors.white,
-          )
-        : onTrack
+    final (background, border, text) = onTrack
         ? (
             Colors.blue.withValues(alpha: 0.12),
             Colors.blue.shade700,
@@ -348,12 +280,11 @@ class _NumberChip extends StatelessWidget {
           );
     return GestureDetector(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+      child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         decoration: BoxDecoration(
           color: background,
-          border: Border.all(color: border, width: selected ? 2 : 1),
+          border: Border.all(color: border),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(

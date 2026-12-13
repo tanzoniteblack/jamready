@@ -9,17 +9,21 @@ Future<void> _openDialog(
   Set<String> onTrackNumbers = const {},
   Listenable? lineupChanges,
   Set<String> Function()? readOnTrack,
+  void Function(SkaterEntryResult?)? onResult,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
-          onPressed: () => showSkaterEntryDialog(
-            context,
-            knownNumbers: knownNumbers,
-            onTrackNumbers: readOnTrack ?? () => onTrackNumbers,
-            lineupChanges: lineupChanges,
-          ),
+          onPressed: () async {
+            final result = await showSkaterEntryDialog(
+              context,
+              knownNumbers: knownNumbers,
+              onTrackNumbers: readOnTrack ?? () => onTrackNumbers,
+              lineupChanges: lineupChanges,
+            );
+            onResult?.call(result);
+          },
           child: const Text('open'),
         ),
       ),
@@ -30,16 +34,26 @@ Future<void> _openDialog(
 }
 
 Color? _chipBorder(WidgetTester tester, String number) {
-  final container = tester.widget<AnimatedContainer>(
-    find.ancestor(
-      of: find.text('#$number'),
-      matching: find.byType(AnimatedContainer),
-    ),
+  final container = tester.widget<Container>(
+    find
+        .ancestor(of: find.text('#$number'), matching: find.byType(Container))
+        .first,
   );
   return ((container.decoration as BoxDecoration).border as Border).top.color;
 }
 
 void main() {
+  testWidgets('one tap on a number seats that skater', (tester) async {
+    SkaterEntryResult? result;
+    await _openDialog(tester, onResult: (r) => result = r);
+
+    await tester.tap(find.text('#43'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsNothing);
+    expect(result?.number, '43');
+  });
+
   testWidgets('on-track skaters keep the highlight, others are dimmed', (
     tester,
   ) async {
