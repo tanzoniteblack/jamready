@@ -8,8 +8,8 @@ void main() {
   setUp(() {
     // Port 1 on loopback: nothing listens there, so the connect never lands.
     SharedPreferences.setMockInitialValues({
-      'jambox_host': '127.0.0.1',
-      'jambox_port': '1',
+      'server_host': '127.0.0.1',
+      'server_port': '1',
     });
   });
 

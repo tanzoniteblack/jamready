@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../services/server_address_prefs.dart';
 import '../models/penalty_box_state.dart';
 import '../models/skater_seat.dart';
 import '../services/local_penalty_engine.dart';
@@ -44,25 +44,13 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
     _loadSettings();
   }
 
-  Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _hostController.text = prefs.getString('jambox_host') ?? '10.0.2.2';
-      _portController.text = prefs.getString('jambox_port') ?? '8000';
-    });
-  }
-
-  Future<void> _saveSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('jambox_host', _hostController.text.trim());
-    await prefs.setString('jambox_port', _portController.text.trim());
-  }
+  Future<void> _loadSettings() =>
+      ServerAddressPrefs.bind(_hostController, _portController);
 
   Future<void> _connectAndFetchTeams() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
 
-    await _saveSettings();
     _disposePreview();
 
     final state = PenaltyBoxState();
@@ -113,40 +101,14 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
     if (!mounted) return;
     setState(() => _isLoading = false);
 
-    final startLocal = await _showNoServerDialog();
+    final startLocal = await showNoServerDialog(
+      context,
+      '${_hostController.text.trim()}:${_portController.text.trim()}',
+    );
     if (startLocal == true && mounted) await _goOffline();
   }
 
-  Future<bool?> _showNoServerDialog() => showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: const Color(0xFF1E1E1E),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text(
-        'No server found',
-        style: TextStyle(color: Colors.white),
-      ),
-      content: Text(
-        'Could not reach a scoreboard at '
-        '${_hostController.text.trim()}:${_portController.text.trim()}.',
-        style: const TextStyle(color: Colors.white70),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('BACK'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          style: TextButton.styleFrom(foregroundColor: Colors.orange),
-          child: const Text('START LOCAL'),
-        ),
-      ],
-    ),
-  );
-
   Future<void> _goOffline() async {
-    await _saveSettings();
     _disposePreview();
 
     final state = PenaltyBoxState();
