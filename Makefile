@@ -4,7 +4,7 @@
 RELEASE_TAG := $(shell ./scripts/release-tag.sh)
 DART_DEFINES := --dart-define=RELEASE_TAG=$(RELEASE_TAG)
 
-.PHONY: unit integration test serve-web build-scoreboards test-scoreboards build-ios build-android release
+.PHONY: unit integration test serve-web screenshots build-scoreboards test-scoreboards build-ios build-android release
 
 # Run unit and widget tests only (fast, no device required)
 unit:
@@ -20,6 +20,11 @@ test: unit integration
 # Serve the static support website locally at http://localhost:8080
 serve-web:
 	python3 -m http.server 8080 --directory support-page
+
+# Capture App Store / support page screenshots on iOS simulators
+# (to build/screenshots/<device>/)
+screenshots:
+	./scripts/screenshots.sh
 
 # Build Docker images for each scoreboard version (run once, before test-scoreboards)
 build-scoreboards:
