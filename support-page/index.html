@@ -6,7 +6,7 @@
     <title>JamReady</title>
     <meta
       name="description"
-      content="JamReady is a free roller derby jam timer app with local and remote scoreboard-compatible modes."
+      content="JamReady is a free roller derby officiating app: a jam timer and penalty box timers, standalone or compatible with CRG Scoreboard."
     />
     <link rel="icon" type="image/png" href="assets/icon/icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,7 +26,9 @@
         <span>JamReady</span>
       </a>
       <nav class="site-nav" aria-label="Site navigation">
+        <a href="#roles">Features</a>
         <a href="jam-timer-procedures/">JT Signals</a>
+        <a href="penalty-box-procedures/">PB Signals</a>
         <a href="#support">Contact</a>
       </nav>
     </header>
@@ -34,11 +36,13 @@
     <main id="top">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="eyebrow">Roller Derby Jam Timer</p>
+          <p class="eyebrow">Roller Derby Jam Timer &amp; Penalty Box</p>
           <h1>JamReady</h1>
           <p>
-            JamReady is a free app for running roller derby jams with clear
-            timing controls, alerts, and CRG scoreboard-compatible remote sessions.
+            JamReady is a free app for roller derby officials. Run the game
+            clock as the jam timer, or time skaters in the penalty box, with
+            clear controls, vibration alerts, and CRG scoreboard-compatible
+            remote sessions.
           </p>
           <div class="store-badges">
             <a href="https://apps.apple.com/us/app/jamready/id6759724475?itscg=30200&itsct=apps_box_badge&mttnsubad=6759724475" style="display: inline-block;">
@@ -59,12 +63,21 @@
             </p>
           </div>
         </div>
-        <div class="hero-shot">
-          <img
-            src="assets/screenshots/stop-jam.png"
-            alt="JamReady jam timer during a jam"
-            loading="eager"
-          />
+        <div class="hero-shots">
+          <div class="hero-shot">
+            <img
+              src="assets/screenshots/stop-jam.png"
+              alt="JamReady jam timer during a jam"
+              loading="eager"
+            />
+          </div>
+          <div class="hero-shot">
+            <img
+              src="assets/screenshots/jambox.png"
+              alt="JamReady penalty box timers for a full team"
+              loading="eager"
+            />
+          </div>
         </div>
       </section>
 
@@ -72,24 +85,75 @@
         <article>
           <h2>What it is</h2>
           <p>
-            A simple timer app for roller derby jams, built to be practical
-            during games and practices.
+            A simple app for jam timers and penalty box officials, built for
+            the chaos of the derby track.
           </p>
         </article>
         <article>
           <h2>Compatibility</h2>
           <p>
-            JamReady can be used standalone to run a bout in a fully
+            JamReady can be used standalone to run a bout or scrim in a fully
             local mode or connected to a CRG Scoreboard server.
           </p>
         </article>
         <article>
           <h2>Questions?</h2>
           <p>
-            For help, use the support email below or open the
-            <a href="jam-timer-procedures/">jam timer signal reference</a>.
+            For help, use the support email below, or open the
+            <a href="jam-timer-procedures/">jam timer</a> or
+            <a href="penalty-box-procedures/">penalty box</a> signal reference.
           </p>
         </article>
+      </section>
+
+      <section id="roles" class="roles wrap">
+        <div class="section-head">
+          <h2>Two roles, one app</h2>
+          <p>Each official opens only the controls they need.</p>
+        </div>
+        <div class="role-grid">
+          <article class="role">
+            <div class="role-copy">
+              <p class="eyebrow">Jam Timer</p>
+              <h3>Run the game clock</h3>
+              <p>
+                Start and stop jams, call timeouts, and keep the period moving,
+                with alerts that let you keep your eyes on the track.
+              </p>
+              <ul>
+                <li>Start jam, stop jam, timeout, and undo controls</li>
+                <li>Lineup, jam, period, and intermission clocks</li>
+                <li>Vibration alerts as the lineup and jam clocks run down</li>
+                <li>Timeout and official review tracking for both teams</li>
+                <li>Built-in jam timer signals reference</li>
+              </ul>
+            </div>
+            <button class="shot role-shot" data-full="assets/screenshots/lineup-warning.png">
+              <img src="assets/screenshots/lineup-warning.png" alt="Jam timer lineup clock warning" loading="lazy" />
+            </button>
+          </article>
+          <article class="role role-box">
+            <div class="role-copy">
+              <p class="eyebrow">Penalty Box</p>
+              <h3>Time every seat in the box</h3>
+              <p>
+                JamBox gives penalty box officials a timer for each seat, with
+                clear cues for when a skater should stand and when they're done.
+              </p>
+              <ul>
+                <li>Views for each position: one team's blockers (PBT), both jammers (PBM), a full team, or every seat</li>
+                <li>Seat a skater with one tap from the team's numbers</li>
+                <li>+30 / -30 penalty controls and clear seated, stand, and done states</li>
+                <li>Vibration when a skater should stand, with alerts in the background</li>
+                <li>Jammer penalty swap timings handled automatically</li>
+                <li>Works offline, or follows the jam clock and rosters from CRG Scoreboard</li>
+              </ul>
+            </div>
+            <button class="shot role-shot" data-full="assets/screenshots/jambox.png">
+              <img src="assets/screenshots/jambox.png" alt="Penalty box timers for a full team" loading="lazy" />
+            </button>
+          </article>
+        </div>
       </section>
 
       <section id="screenshots" class="screens wrap">
