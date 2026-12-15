@@ -6,7 +6,7 @@
 # Usage: ./scripts/build-scoreboard-images.sh [--versions v1,v2,...]
 #
 # Options:
-#   --versions  Comma-separated list of versions to build (default: all)
+#   --versions  Comma-separated list of versions to build (default: all).
 #
 # Requires: docker, git
 
@@ -30,6 +30,8 @@ ALL_VERSIONS=(
   v2027.1
 )
 
+OFFICIAL_SCOREBOARD_REPOSITORY="https://github.com/rollerderby/scoreboard.git"
+
 VERSIONS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -44,6 +46,8 @@ fi
 
 for VERSION in "${VERSIONS[@]}"; do
   IMAGE="crg-scoreboard:$VERSION"
+  REPOSITORY="$OFFICIAL_SCOREBOARD_REPOSITORY"
+  BRANCH="$VERSION"
 
   if docker image inspect "$IMAGE" &>/dev/null; then
     echo "==> $IMAGE already exists, skipping build"
@@ -52,7 +56,8 @@ for VERSION in "${VERSIONS[@]}"; do
 
   echo "==> Building $IMAGE"
   docker build \
-    --build-arg VERSION="$VERSION" \
+    --build-arg VERSION="$BRANCH" \
+    --build-arg SCOREBOARD_REPOSITORY="$REPOSITORY" \
     --tag "$IMAGE" \
     --file "$SCRIPT_DIR/scoreboard.Dockerfile" \
     "$SCRIPT_DIR"

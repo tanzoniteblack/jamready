@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
+import '../models/scoreboard_state.dart';
+import '../services/remote_game_engine.dart';
+import '../services/server_address_prefs.dart';
 import '../styles/background.dart';
 import '../styles/text_styles.dart';
 import 'game_setup_screen.dart';
+import 'home/shared_helpers.dart';
 import 'jam_timer_screen.dart';
 
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+class JamTimerHomeScreen extends StatefulWidget {
+  const JamTimerHomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  State<JamTimerHomeScreen> createState() => _JamTimerHomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class HomeScreen extends JamTimerHomeScreen {
+  const HomeScreen({super.key});
+}
+
+class _JamTimerHomeScreenState extends State<JamTimerHomeScreen> {
   final _formKey = GlobalKey<FormState>();
   final _hostController = TextEditingController();
   final _portController = TextEditingController();
@@ -25,37 +33,42 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadSettings();
   }
 
-  Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _hostController.text = prefs.getString('server_host') ?? '10.0.2.2';
-      _portController.text = prefs.getString('server_port') ?? '8000';
-    });
-  }
+  Future<void> _loadSettings() =>
+      ServerAddressPrefs.bind(_hostController, _portController);
 
-  Future<void> _saveSettings() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() => _isLoading = true);
+  /// Tries the scoreboard for a few seconds. Connected: opens the Jam Timer
+  /// on that connection. Not: asks whether to go back or play offline.
+  Future<void> _connect() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
 
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('server_host', _hostController.text.trim());
-      await prefs.setString('server_port', _portController.text.trim());
+    final address =
+        '${_hostController.text.trim()}:${_portController.text.trim()}';
+    final engine = RemoteGameEngine(context.read<ScoreboardState>());
+    await engine
+        .connect('ws://$address')
+        .timeout(const Duration(seconds: 3), onTimeout: () {});
 
-      if (mounted) {
-        setState(() => _isLoading = false);
-        // Navigate to Jam Timer, replacing the current route to prevent back navigation loop
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const JamTimerScreen()),
-        );
-      }
+    if (!mounted) return engine.dispose();
+    setState(() => _isLoading = false);
+
+    if (engine.isConnected) {
+      // Replace this route to prevent a back navigation loop
+      return _replaceWith(JamTimerScreen(engine: engine));
     }
+
+    engine.dispose();
+    final startLocal = await showNoServerDialog(context, address);
+    if (startLocal == true && mounted) _replaceWith(const GameSetupScreen());
   }
+
+  void _replaceWith(Widget screen) => Navigator.of(
+    context,
+  ).pushReplacement(MaterialPageRoute(builder: (context) => screen));
 
   Future<void> _scanQRCode() async {
     final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (context) => const _QRScannerScreen(),
-      ),
+      MaterialPageRoute(builder: (context) => const _QRScannerScreen()),
     );
 
     if (result != null && mounted) {
@@ -87,16 +100,11 @@ class _HomeScreenState extends State<HomeScreen> {
       final host = parts[0];
       final port = parts.length > 1 ? parts[1] : '8000';
 
-      // Save settings and connect automatically
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('server_host', host);
-      await prefs.setString('server_port', port);
+      // Save settings (via the controller listeners) and connect automatically
+      _hostController.text = host;
+      _portController.text = port;
 
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const JamTimerScreen()),
-        );
-      }
+      if (mounted) await _connect();
     }
   }
 
@@ -230,7 +238,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 SizedBox(
                   height: 56,
                   child: ElevatedButton(
-                    onPressed: _isLoading ? null : _saveSettings,
+                    onPressed: _isLoading ? null : _connect,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.blue.shade700,
                       shape: RoundedRectangleBorder(
@@ -289,13 +297,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 SizedBox(
                   height: 56,
                   child: OutlinedButton(
-                    onPressed: () {
-                      Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(
-                          builder: (context) => const GameSetupScreen(),
-                        ),
-                      );
-                    },
+                    onPressed: () => _replaceWith(const GameSetupScreen()),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.orange,
                       side: const BorderSide(color: Colors.orange, width: 2),
@@ -388,10 +390,7 @@ class _QRScannerScreenState extends State<_QRScannerScreen> {
       ),
       body: Stack(
         children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _onDetect,
-          ),
+          MobileScanner(controller: _controller, onDetect: _onDetect),
           // Overlay with cutout
           CustomPaint(
             painter: _ScannerOverlayPainter(),
@@ -460,17 +459,41 @@ class _ScannerOverlayPainter extends CustomPainter {
     const cornerLength = 30.0;
     final corners = [
       // Top-left
-      [cutoutRect.topLeft, Offset(cutoutRect.left + cornerLength, cutoutRect.top)],
-      [cutoutRect.topLeft, Offset(cutoutRect.left, cutoutRect.top + cornerLength)],
+      [
+        cutoutRect.topLeft,
+        Offset(cutoutRect.left + cornerLength, cutoutRect.top),
+      ],
+      [
+        cutoutRect.topLeft,
+        Offset(cutoutRect.left, cutoutRect.top + cornerLength),
+      ],
       // Top-right
-      [cutoutRect.topRight, Offset(cutoutRect.right - cornerLength, cutoutRect.top)],
-      [cutoutRect.topRight, Offset(cutoutRect.right, cutoutRect.top + cornerLength)],
+      [
+        cutoutRect.topRight,
+        Offset(cutoutRect.right - cornerLength, cutoutRect.top),
+      ],
+      [
+        cutoutRect.topRight,
+        Offset(cutoutRect.right, cutoutRect.top + cornerLength),
+      ],
       // Bottom-left
-      [cutoutRect.bottomLeft, Offset(cutoutRect.left + cornerLength, cutoutRect.bottom)],
-      [cutoutRect.bottomLeft, Offset(cutoutRect.left, cutoutRect.bottom - cornerLength)],
+      [
+        cutoutRect.bottomLeft,
+        Offset(cutoutRect.left + cornerLength, cutoutRect.bottom),
+      ],
+      [
+        cutoutRect.bottomLeft,
+        Offset(cutoutRect.left, cutoutRect.bottom - cornerLength),
+      ],
       // Bottom-right
-      [cutoutRect.bottomRight, Offset(cutoutRect.right - cornerLength, cutoutRect.bottom)],
-      [cutoutRect.bottomRight, Offset(cutoutRect.right, cutoutRect.bottom - cornerLength)],
+      [
+        cutoutRect.bottomRight,
+        Offset(cutoutRect.right - cornerLength, cutoutRect.bottom),
+      ],
+      [
+        cutoutRect.bottomRight,
+        Offset(cutoutRect.right, cutoutRect.bottom - cornerLength),
+      ],
     ];
 
     for (final corner in corners) {

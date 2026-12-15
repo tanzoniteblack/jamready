@@ -67,7 +67,7 @@ Run both suites and create one version-first Allure report:
 
 ### Headless remote-engine suite
 
-The fast suite exercises `RemoteGameEngine` and `ScoreboardState` directly, without building the app or launching an emulator. Local runs can fan out versions across independent Flutter workers; each worker uses an isolated copy of the current checkout, so uncommitted changes are included and concurrent Flutter builds do not share `build/` or `.dart_tool/`.
+The fast suite exercises the remote game and penalty engines directly, without building the app or launching an emulator. Local runs can fan out versions across independent Flutter workers; each worker uses an isolated copy of the current checkout, so uncommitted changes are included and concurrent Flutter builds do not share `build/` or `.dart_tool/`.
 
 ```bash
 ./scripts/test-remote-engine-scoreboards.sh

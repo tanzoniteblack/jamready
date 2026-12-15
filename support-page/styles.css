@@ -184,6 +184,28 @@ h1 {
   border-radius: 20px;
 }
 
+.hero-shots {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.hero-shots .hero-shot img {
+  width: 260px;
+  max-width: 100%;
+}
+
+/* The penalty box phone sits behind and below the jam timer one. */
+.hero-shots .hero-shot:last-child {
+  margin: 3.5rem 0 0 -4.5rem;
+  z-index: 0;
+}
+
+.hero-shots .hero-shot:first-child {
+  position: relative;
+  z-index: 1;
+}
+
 .highlights {
   margin-top: 1rem;
   display: grid;
@@ -208,6 +230,7 @@ h1 {
   color: var(--muted);
 }
 
+.roles,
 .screens,
 .faq,
 .support {
@@ -254,6 +277,55 @@ h1 {
   aspect-ratio: 9 / 19;
   object-fit: cover;
   display: block;
+}
+
+.role-grid {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.role {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 1rem;
+  align-items: start;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--healthy);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01));
+  border-radius: var(--radius);
+  padding: 1.1rem;
+}
+
+.role-box {
+  border-top-color: var(--alert);
+}
+
+.role-box .eyebrow {
+  color: var(--alert);
+}
+
+.role h3 {
+  margin: 0.3rem 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+.role p,
+.role li {
+  color: var(--muted);
+}
+
+.role-copy > p:not(.eyebrow) {
+  margin: 0;
+}
+
+.role ul {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.role li + li {
+  margin-top: 0.3rem;
 }
 
 .faq {
@@ -368,6 +440,24 @@ a {
     grid-template-columns: 1fr;
   }
 
+  .role-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-shots .hero-shot {
+    max-width: none;
+    width: auto;
+    margin: 0;
+  }
+
+  .hero-shots .hero-shot img {
+    width: 220px;
+  }
+
+  .hero-shots .hero-shot:last-child {
+    margin: 2.5rem 0 0 -3.5rem;
+  }
+
   .shot-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -376,10 +466,13 @@ a {
 @media (max-width: 560px) {
   .site-header {
     padding: 0.7rem 0;
+    flex-wrap: wrap;
+    row-gap: 0.55rem;
   }
 
   .site-nav {
     gap: 0.35rem;
+    flex-wrap: wrap;
   }
 
   .site-nav a {
@@ -398,5 +491,17 @@ a {
   .shot {
     flex: 0 0 44vw;
     scroll-snap-align: center;
+  }
+
+  .role {
+    grid-template-columns: 1fr;
+  }
+
+  .role-shot {
+    max-width: 200px;
+  }
+
+  .hero-shots .hero-shot img {
+    width: 170px;
   }
 }

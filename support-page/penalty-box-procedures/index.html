@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="JamReady penalty box verbal cue and hand signal reference for roller derby penalty box officials.">
+  <title>JamReady Penalty Box Signals</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0c10;
+      --panel: #15171d;
+      --panel-strong: #1d2028;
+      --line: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #b8c0cc;
+      --accent: #ff8a65;
+      --accent-soft: rgba(255, 138, 101, 0.14);
+      --call: #ffab91;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 18% 0%, rgba(255, 138, 101, 0.16), transparent 30rem),
+        linear-gradient(135deg, #0b0c10 0%, #15171d 52%, #090a0d 100%);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+
+    header,
+    main,
+    footer {
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+    }
+
+    header {
+      padding: 40px 0 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--accent);
+      font-size: 0.82rem;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border: 1px solid rgba(255, 138, 101, 0.45);
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--text);
+      font-size: 1.1rem;
+    }
+
+    h1 {
+      max-width: 840px;
+      margin: 18px 0 12px;
+      font-size: clamp(2.1rem, 5vw, 4.8rem);
+      line-height: 0.95;
+      letter-spacing: 0;
+    }
+
+    .lede {
+      max-width: 760px;
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.22rem);
+    }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 24px 0;
+    }
+
+    .quick-item {
+      min-height: 92px;
+      padding: 14px;
+      border: 1px solid rgba(255, 138, 101, 0.36);
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.28);
+    }
+
+    .quick-item strong {
+      display: block;
+      color: var(--accent);
+      font-size: 1.45rem;
+      line-height: 1;
+    }
+
+    .quick-item span {
+      display: block;
+      margin-top: 8px;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+
+    section {
+      margin: 28px 0;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      color: var(--accent);
+      font-size: 0.86rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .procedure-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    article {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: linear-gradient(180deg, var(--panel-strong), var(--panel));
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.22);
+    }
+
+    article h3 {
+      margin: 0 0 8px;
+      font-size: 1.15rem;
+      line-height: 1.2;
+    }
+
+    .signal {
+      margin: 0 0 8px;
+      color: var(--call);
+      font-weight: 900;
+    }
+
+    article p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .hand-label {
+      margin: 14px 0 2px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.75;
+    }
+
+    footer {
+      padding: 18px 0 40px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    a {
+      color: var(--accent);
+    }
+
+    @media (max-width: 860px) {
+      .quick-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .procedure-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 700px) {
+      .quick-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      header,
+      main,
+      footer {
+        width: min(100% - 24px, 1120px);
+      }
+
+      .quick-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-mark">?</span>
+      JamReady Reference
+    </div>
+    <h1>Penalty box communication</h1>
+    <p class="lede">A quick reference for the penalty box’s verbal cues: when a skater should stand, when their time stops, and when they’re done. The verbal cues are standardized. Hand signals are common practice only and are not required.</p>
+  </header>
+
+  <main>
+    <div class="quick-grid" aria-label="Quick verbal cue reference">
+      <div class="quick-item"><strong>Stand</strong><span>Exactly 10 seconds remaining</span></div>
+      <div class="quick-item"><strong>Time stopped</strong><span>Penalty time stops</span></div>
+      <div class="quick-item"><strong>Done</strong><span>Exactly as penalty time expires</span></div>
+    </div>
+
+    <section aria-labelledby="verbal-cues">
+      <h2 id="verbal-cues">Verbal Cues</h2>
+      <div class="procedure-grid">
+        <article>
+          <h3>10 seconds remaining</h3>
+          <p class="signal">“[Team Color], [Skater Number], Stand”</p>
+          <p>Time the word “Stand” to exactly 10 seconds remaining. When multiple skaters should stand together, you may instead use their position: “[Team Color], [Skater Position], Stand” or “[Skater Position], Stand.”</p>
+          <p class="hand-label">Common hand signal (not required)</p>
+          <p>Raise a flat, open palm.</p>
+        </article>
+        <article>
+          <h3>Penalty time stops</h3>
+          <p class="signal">“Time stopped, [Team Color], [Skater Number], [additional information]”</p>
+          <p>Tell the skater that their penalty time has stopped. For example, if a skater stands early: “Time stopped, Blue, one-two, please sit.” Their time resumes when they are seated again. If possible, include what they need to do before their time can resume.</p>
+        </article>
+        <article>
+          <h3>Penalty time expires</h3>
+          <p class="signal">“[Team Color], [Skater Number], Done”</p>
+          <p>Time the word “Done” exactly as the skater’s penalty time expires. For simultaneous releases, position may replace color and number: “[Team Color], [Position], Done” or “[Position], Done.”</p>
+          <p class="hand-label">Common hand signal (not required)</p>
+          <p>Use an open palm with a pushing motion toward the track.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Source:
+    <a href="https://static.wftda.com/officiating/wftda-officiating-cues-codes-and-signals.pdf">WFTDA Officiating Cues, Codes and Signals</a>, December 2018.
+  </footer>
+</body>
+</html>

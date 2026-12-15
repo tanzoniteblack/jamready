@@ -66,6 +66,59 @@ class ScoreboardOperatorClient {
     );
   }
 
+  /// Starts the current jam, as the scoreboard's primary control does.
+  void startJam() => _setCurrentGame('StartJam', true);
+
+  /// Advances the current game out of its current phase. Before the first
+  /// jam, this starts lineup; while a jam is active, it ends that jam.
+  void stopJam() => _setCurrentGame('StopJam', true);
+
+  void _setCurrentGame(String property, dynamic value) {
+    setValue('ScoreBoard.CurrentGame.$property', value);
+  }
+
+  /// Adds a skater with [number] to a team's roster, as the scoreboard's
+  /// roster editor does.
+  void addSkater(int teamNumber, String skaterId, String number) {
+    setValue(
+      'ScoreBoard.CurrentGame.Team($teamNumber).Skater($skaterId).RosterNumber',
+      number,
+    );
+  }
+
+  /// Puts a rostered skater in a team's jammer position, as the scoreboard's
+  /// lineup screen does. This is what makes CRG report the skater's Role as
+  /// "Jammer".
+  void setJammer(int teamNumber, String skaterId) =>
+      setPosition(teamNumber, 'Jammer', skaterId);
+
+  /// Puts a rostered skater in a team's lineup [position] (Jammer, Pivot,
+  /// Blocker1, Blocker2 or Blocker3), as the scoreboard's lineup screen does.
+  void setPosition(int teamNumber, String position, String skaterId) {
+    setValue(
+      'ScoreBoard.CurrentGame.Team($teamNumber).Position($position).Skater',
+      skaterId,
+    );
+  }
+
+  /// Sends or releases a team's jammer to/from the penalty box, as the
+  /// scoreboard's penalty box screen does.
+  void setJammerInPenaltyBox(int teamNumber, bool inBox) {
+    setValue(
+      'ScoreBoard.CurrentGame.Team($teamNumber).Position(Jammer).PenaltyBox',
+      inBox,
+    );
+  }
+
+  /// Sets an arbitrary scoreboard value as an independent operator client.
+  /// This lets compatibility tests verify state changes originating outside
+  /// the engine under test.
+  void setValue(String key, dynamic value) {
+    _channel.sink.add(
+      jsonEncode({'action': 'Set', 'key': key, 'value': value, 'flag': ''}),
+    );
+  }
+
   /// Awards [points] to a team's current scoring trip — the same WS key a
   /// real operator's "+4"-style scoring button sends. Only takes effect
   /// while a jam is actually running (`Team.TRIP_SCORE`'s handler in
