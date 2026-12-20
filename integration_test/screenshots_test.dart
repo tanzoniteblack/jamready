@@ -13,6 +13,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:jam_ready/main.dart';
+import 'package:jam_ready/models/box_trip.dart';
+import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/scoreboard_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
 import 'package:jam_ready/screens/box_timer/timer_view_host.dart';
@@ -171,6 +173,142 @@ Future<void> _jamBoxScreens(WidgetTester tester) async {
   await _snap(tester, '09-jambox-number-picker');
   await tester.tapAt(const Offset(10, 10));
   await _settle(tester);
+
+  // Box history, for a scoreboard game so it has jam numbers.
+  state.history.restore([_sampleHistoryGame(state)]);
+  await tester.tap(find.byTooltip('Box history'));
+  await _settle(tester);
+  await tester.tap(find.byTooltip('Choose game'));
+  await _settle(tester);
+  // The sample game starts at 9:02; the live one is also Salt vs Pepper.
+  await tester.tap(find.textContaining(', 9:02 ').last);
+  await _settle(tester);
+  await _snap(tester, '10-jambox-history');
+  await _back(tester);
+}
+
+/// A game played against a scoreboard: late in the second period, with a
+/// jammer swap, a skater who sat between jams, and one without a number.
+BoxHistoryGame _sampleHistoryGame(PenaltyBoxState state) {
+  final now = DateTime.now();
+  final start = DateTime(now.year, now.month, now.day, 9, 2);
+  DateTime at(int minute, int second) =>
+      start.add(Duration(minutes: minute, seconds: second));
+  Duration clock(int minute, int second) =>
+      Duration(minutes: minute, seconds: second);
+  BoxTrip trip(
+    int team,
+    String number,
+    SkaterPosition position, {
+    required int jam,
+    required DateTime inAt,
+    required Duration inClock,
+    required DateTime outAt,
+    required Duration outClock,
+    int penalties = 1,
+    bool betweenJams = false,
+    List<TripNote> notes = const [],
+    Duration early = Duration.zero,
+  }) => BoxTrip(
+    teamIndex: team,
+    number: number,
+    position: position,
+    jam: (period: 2, jam: jam),
+    inAt: inAt,
+    inClock: inClock,
+    outAt: outAt,
+    outClock: outClock,
+    outJam: (period: 2, jam: jam),
+    penalties: penalties,
+    betweenJams: betweenJams,
+    notes: [...notes],
+    early: early,
+  );
+
+  const j = SkaterPosition.jammer;
+  const b = SkaterPosition.blocker;
+  return BoxHistoryGame(
+    id: 'screenshot-sample',
+    crgGameId: 'screenshot-sample',
+    startedAt: start,
+    isRemote: true,
+    teams: {
+      for (final t in [state.team1, state.team2])
+        t.index: (
+          name: t.name,
+          color: t.bgColor.toARGB32(),
+          glow: t.glowColor.toARGB32(),
+        ),
+    },
+    trips: [
+      trip(
+        1,
+        '86',
+        b,
+        jam: 4,
+        inAt: at(0, 12),
+        inClock: clock(9, 41),
+        outAt: at(0, 44),
+        outClock: clock(9, 9),
+      ),
+      trip(
+        2,
+        '7',
+        b,
+        jam: 4,
+        inAt: at(0, 30),
+        inClock: clock(9, 23),
+        outAt: at(1, 34),
+        outClock: clock(8, 19),
+        penalties: 2,
+        notes: const [TripNote(TripNoteKind.penaltyAdded)],
+      ),
+      trip(
+        1,
+        '23',
+        j,
+        jam: 5,
+        inAt: at(2, 5),
+        inClock: clock(7, 48),
+        outAt: at(2, 19),
+        outClock: clock(7, 34),
+        notes: [TripNote(TripNoteKind.swapReleased, clock(0, 14))],
+      ),
+      trip(
+        2,
+        '44',
+        j,
+        jam: 5,
+        inAt: at(2, 19),
+        inClock: clock(7, 34),
+        outAt: at(2, 34),
+        outClock: clock(7, 19),
+        notes: [TripNote(TripNoteKind.swapOwes, clock(0, 14))],
+      ),
+      trip(
+        1,
+        '86',
+        b,
+        jam: 6,
+        inAt: at(3, 2),
+        inClock: clock(6, 51),
+        outAt: at(4, 8),
+        outClock: clock(6, 15),
+        betweenJams: true,
+      ),
+      trip(
+        2,
+        '?',
+        b,
+        jam: 7,
+        inAt: at(5, 40),
+        inClock: clock(5, 12),
+        outAt: at(6, 1),
+        outClock: clock(4, 51),
+        early: clock(0, 9),
+      ),
+    ],
+  );
 }
 
 void main() {
