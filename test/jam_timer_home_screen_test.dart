@@ -59,4 +59,25 @@ void main() {
     expect(find.text('No server found'), findsNothing);
     expect(find.text('NEW GAME'), findsOneWidget);
   });
+
+  testWidgets('host field uses the URL keyboard and strips whitespace', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => ScoreboardState(),
+        child: const MaterialApp(home: JamTimerHomeScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final hostField = find.byType(TextField).first;
+    final field = tester.widget<TextField>(hostField);
+    expect(field.keyboardType, TextInputType.url);
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+
+    await tester.enterText(hostField, ' 192. 168.1.\t100 ');
+    expect(field.controller!.text, '192.168.1.100');
+  });
 }

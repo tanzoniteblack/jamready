@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/server_address_prefs.dart';
 import '../models/penalty_box_state.dart';
@@ -296,6 +297,12 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
 
                   TextFormField(
                     controller: _hostController,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                    ],
                     style: const TextStyle(color: Colors.white),
                     decoration: _inputDecoration(
                       'Host / IP Address',
