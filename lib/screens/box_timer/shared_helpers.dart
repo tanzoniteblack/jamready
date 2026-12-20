@@ -1,22 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../models/penalty_box_state.dart';
 import '../../models/skater_seat.dart';
 import '../../styles/text_styles.dart';
 import '../../widgets/seat_card.dart';
 import '../penalty_box_procedure_helper_screen.dart';
+import 'box_history_screen.dart';
 
 const jammerBlockerDividerHeight = 7.0;
 
 /// Standard AppBar used across all box timer screens.
-/// Pass [signalsAction] false when [title] places [SignalsHelperButton] itself.
+/// Pass [helperActions] false when [title] places [BoxHistoryButton] and
+/// [SignalsHelperButton] itself.
 AppBar standardAppBar({
   required BuildContext context,
   required Widget leading,
   required Widget title,
-  bool signalsAction = true,
+  bool helperActions = true,
 }) {
   return AppBar(
     toolbarHeight: 60,
-    titleSpacing: 16,
+    titleSpacing: 8,
     backgroundColor: Colors.transparent,
     elevation: 0,
     scrolledUnderElevation: 0,
@@ -25,12 +29,44 @@ AppBar standardAppBar({
       icon: leading,
       onPressed: () => Navigator.of(context).pop(),
     ),
-    actions: [if (signalsAction) const SignalsHelperButton()],
+    actions: [
+      if (helperActions) ...[
+        const BoxHistoryButton(),
+        const SignalsHelperButton(),
+      ],
+    ],
     flexibleSpace: Align(
       alignment: Alignment.bottomCenter,
       child: Container(height: 1, color: Colors.white.withValues(alpha: 0.1)),
     ),
   );
+}
+
+// Two buttons share the app bar with the view switcher, so keep them narrow.
+const _appBarButtonConstraints = BoxConstraints(minWidth: 40, minHeight: 48);
+
+/// Opens the current game's box trip history.
+class BoxHistoryButton extends StatelessWidget {
+  const BoxHistoryButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Box history',
+      constraints: _appBarButtonConstraints,
+      padding: EdgeInsets.zero,
+      onPressed: () {
+        final state = context.read<PenaltyBoxState>();
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                BoxHistoryScreen(history: state.history, liveState: state),
+          ),
+        );
+      },
+      icon: const Icon(Icons.history),
+    );
+  }
 }
 
 /// Opens the penalty box signals helper.
@@ -41,6 +77,8 @@ class SignalsHelperButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: 'Penalty box signals',
+      constraints: _appBarButtonConstraints,
+      padding: EdgeInsets.zero,
       onPressed: () => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => const PenaltyBoxProcedureHelperScreen(),

@@ -71,6 +71,40 @@ void main() {
       await engine.dispose();
     });
 
+    test('history resumes a saved game and follows its jams', () async {
+      const snapshot = {
+        'ScoreBoard.CurrentGame.Game': 'game-one',
+        'ScoreBoard.CurrentGame.InJam': false,
+        'ScoreBoard.CurrentGame.Clock(Period).Number': 1,
+        'ScoreBoard.CurrentGame.Clock(Jam).Number': 3,
+        'ScoreBoard.CurrentGame.Clock(Period).Time': 600000,
+      };
+      final first = await setupEngine();
+      await sendAndPump(first.channel, snapshot);
+      seatBlocker(first.state, 1, '22');
+      await pumpEventQueue();
+      await first.engine.dispose();
+
+      // As after an app restart during the same break between jams.
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, snapshot);
+      final trip = state.history.current!.trips.single;
+      expect(trip.number, '22');
+      expect(trip.inClock, const Duration(minutes: 10));
+      expect(state.history.isOpen(trip), isFalse);
+
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.InJam': true,
+        'ScoreBoard.CurrentGame.Clock(Jam).Number': 4,
+      });
+      expect(trip.jam, (period: 1, jam: 4));
+
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.Game': 'game-two'});
+      expect(state.history.current, isNull);
+      expect(state.history.games, hasLength(1));
+      await engine.dispose();
+    });
+
     test('remote jam boundaries control local timers', () async {
       final (:engine, :channel, :state) = await setupEngine();
       await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': false});

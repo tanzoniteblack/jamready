@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'box_history.dart';
+import 'box_trip.dart';
 import 'skater_seat.dart';
 
 enum ConnectionStatus { disconnected, connecting, connected }
@@ -98,6 +100,42 @@ class PenaltyBoxState extends ChangeNotifier {
   int periodNumber = 1;
   int jamNumber = 0;
 
+  /// Time on the scoreboard's period clock. Null when not connected.
+  Duration? periodClock;
+
+  /// The log of who sat in the box and when.
+  late final BoxHistory history = BoxHistory(
+    describeTeams: () => {
+      for (final t in [team1, team2])
+        t.index: (
+          name: t.name,
+          color: t.bgColor.toARGB32(),
+          glow: t.glowColor.toARGB32(),
+        ),
+    },
+  );
+
+  ScoreboardMoment get _moment {
+    final connected = connectionStatus == ConnectionStatus.connected;
+    return (
+      connected: connected,
+      jam: connected ? (period: periodNumber, jam: jamNumber) : null,
+      clock: connected ? periodClock : null,
+    );
+  }
+
+  void _recordSeated(SkaterSeat seat) =>
+      history.seated(seat, jamRunning: jamRunning, at: _moment);
+
+  void _recordReleased(SkaterSeat seat) => history.released(seat, at: _moment);
+
+  /// Tells the history which jam is running, so skaters seated before it are
+  /// listed under it.
+  void recordRunningJam() {
+    final jam = _moment.jam;
+    if (jamRunning && jam != null) history.jamRunning(jam);
+  }
+
   // Set to true when CRG sends team names; used to detect remote name updates.
   bool teamNamesFromRemote = false;
 
@@ -171,6 +209,7 @@ class PenaltyBoxState extends ChangeNotifier {
   /// Clears active and queued penalty timers when the remote scoreboard moves
   /// to a different game. Rosters and typed numbers are cleared separately.
   void clearTimersForNewGame() {
+    history.abandonOpenTrips();
     for (final seat in seats) {
       seat.clear();
     }
@@ -271,6 +310,7 @@ class PenaltyBoxState extends ChangeNotifier {
   void setConnectionStatus(ConnectionStatus status, {String? message}) {
     connectionStatus = status;
     connectionMessage = message ?? status.name;
+    if (status != ConnectionStatus.connected) periodClock = null;
     notifyListeners();
   }
 
@@ -502,6 +542,7 @@ class PenaltyBoxState extends ChangeNotifier {
 
   void onJamStart() {
     jamRunning = true;
+    recordRunningJam();
 
     // Start all occupied seat timers (jammers included — they auto-start on jam start)
     for (final seat in seats) {
@@ -530,6 +571,7 @@ class PenaltyBoxState extends ChangeNotifier {
     // WFTDA 4.4: jammers who are done (0:00) at jam start are released
     for (final seat in [team1Jammer, team2Jammer]) {
       if (seat.isOccupied && seat.timeRemaining <= Duration.zero) {
+        _recordReleased(seat);
         _endJammerTrip(seat);
         seat.clear();
       }
@@ -592,6 +634,9 @@ class PenaltyBoxState extends ChangeNotifier {
       // unmatchedPenalties unchanged for both
     }
 
+    final swapped =
+        arrivingTime != arriving.timeRemaining ||
+        sittingTime < sitting.timeRemaining;
     arriving.timeRemaining = arrivingTime;
     if (sittingTime < sitting.timeRemaining) {
       sitting.timeRemaining = sittingTime;
@@ -602,6 +647,16 @@ class PenaltyBoxState extends ChangeNotifier {
       if (arrivingTime > Duration.zero) _swapTimeTeam = arriving.teamIndex;
     }
     if (arrivingTime <= Duration.zero) arriving.isRunning = false;
+
+    if (swapped) {
+      history.updated(
+        sitting,
+        sitting.timeRemaining <= Duration.zero
+            ? TripNote(TripNoteKind.swapReleased, elapsed)
+            : TripNote(TripNoteKind.swapReduced, sitting.timeRemaining),
+      );
+      history.updated(arriving, TripNote(TripNoteKind.swapOwes, arrivingTime));
+    }
   }
 
   void setJamInfo(int period, int jam) {
@@ -648,6 +703,7 @@ class PenaltyBoxState extends ChangeNotifier {
     for (var i = 1; i < penaltyCount; i++) {
       seat.addPenalty();
     }
+    _recordSeated(seat);
     if (jamRunning) {
       seat.isRunning = true;
       if (position == SkaterPosition.jammer) _applyJammerArrivalSync(seat);
@@ -666,6 +722,7 @@ class PenaltyBoxState extends ChangeNotifier {
     seat.unmatchedPenalties = 1;
     seat.arrivedBetweenJams = !jamRunning;
     seat.isRunning = jamRunning;
+    _recordSeated(seat);
     if (jamRunning && seat.position == SkaterPosition.jammer) {
       _applyJammerArrivalSync(seat);
     }
@@ -686,6 +743,7 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.skaterNumber = number;
     }
     if (position != null) seat.position = position;
+    history.updated(seat);
     addTypedNumber(seat.teamIndex, number);
     notifyListeners();
   }
@@ -695,11 +753,13 @@ class PenaltyBoxState extends ChangeNotifier {
     if (jamRunning && !seat.isRunning) {
       seat.isRunning = true;
     }
+    history.updated(seat, const TripNote(TripNoteKind.penaltyAdded));
     notifyListeners();
   }
 
   void adjustTime(SkaterSeat seat, Duration delta) {
-    final newTime = seat.timeRemaining + delta;
+    final oldTime = seat.timeRemaining;
+    final newTime = oldTime + delta;
     seat.timeRemaining = newTime.isNegative
         ? Duration.zero
         : newTime > const Duration(minutes: 5)
@@ -710,6 +770,12 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.isRunning = true;
     }
     if (seat.timeRemaining <= Duration.zero) seat.isRunning = false;
+    final adjusted = Duration(
+      seconds: ((seat.timeRemaining - oldTime).inMilliseconds / 1000).round(),
+    );
+    if (adjusted != Duration.zero) {
+      history.updated(seat, TripNote(TripNoteKind.timeAdjusted, adjusted));
+    }
     notifyListeners();
   }
 
@@ -720,10 +786,12 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.timeRemaining = Duration.zero;
       seat.isRunning = false;
     }
+    history.updated(seat, const TripNote(TripNoteKind.penaltyRemoved));
     notifyListeners();
   }
 
   void clearSeat(SkaterSeat seat) {
+    _recordReleased(seat);
     _endJammerTrip(seat);
     final teamQueue = queueForTeam(seat.teamIndex);
     if (teamQueue.isNotEmpty && seat.position != SkaterPosition.jammer) {
@@ -735,6 +803,7 @@ class PenaltyBoxState extends ChangeNotifier {
         arrivedBetween: !jamRunning,
       );
       if (jamRunning) seat.isRunning = true;
+      _recordSeated(seat);
     } else {
       seat.clear();
     }
@@ -766,6 +835,10 @@ class PenaltyBoxState extends ChangeNotifier {
   void toggleSeatTimer(SkaterSeat seat) {
     if (!seat.isOccupied || seat.timeRemaining <= Duration.zero) return;
     seat.isRunning = !seat.isRunning;
+    history.updated(
+      seat,
+      TripNote(seat.isRunning ? TripNoteKind.started : TripNoteKind.paused),
+    );
     notifyListeners();
   }
 

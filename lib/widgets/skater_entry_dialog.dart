@@ -22,6 +22,7 @@ class SkaterEntryResult {
 /// roster and lineup updates while the picker is open.
 /// While [canClearNumbers] is true, a button offers to empty the list, calling
 /// [onClearNumbers] once the user confirms.
+/// [submitLabel] names the button that accepts a typed number.
 /// Set [barrierDismissible] to true when the timer is already running.
 Future<SkaterEntryResult?> showSkaterEntryDialog(
   BuildContext context, {
@@ -33,6 +34,7 @@ Future<SkaterEntryResult?> showSkaterEntryDialog(
   bool Function() canClearNumbers = _neverClear,
   VoidCallback? onClearNumbers,
   Listenable? numberChanges,
+  String submitLabel = 'SEAT SKATER',
 }) {
   return showDialog<SkaterEntryResult>(
     context: context,
@@ -45,6 +47,7 @@ Future<SkaterEntryResult?> showSkaterEntryDialog(
       canClearNumbers: canClearNumbers,
       onClearNumbers: onClearNumbers,
       numberChanges: numberChanges,
+      submitLabel: submitLabel,
     ),
   );
 }
@@ -57,6 +60,7 @@ class _SkaterEntryDialog extends StatefulWidget {
   final bool Function() canClearNumbers;
   final VoidCallback? onClearNumbers;
   final Listenable? numberChanges;
+  final String submitLabel;
 
   const _SkaterEntryDialog({
     required this.initialPosition,
@@ -66,6 +70,7 @@ class _SkaterEntryDialog extends StatefulWidget {
     required this.canClearNumbers,
     this.onClearNumbers,
     this.numberChanges,
+    required this.submitLabel,
   });
 
   @override
@@ -230,7 +235,7 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
                           ),
                         ),
                         child: Text(
-                          'SEAT SKATER',
+                          widget.submitLabel,
                           style: AppTextStyles.buttonText.copyWith(
                             fontSize: 15,
                           ),

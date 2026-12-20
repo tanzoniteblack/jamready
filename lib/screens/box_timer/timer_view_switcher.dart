@@ -33,24 +33,29 @@ class TimerViewSwitcher extends StatelessWidget {
               border: Border.all(color: Colors.white30),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.visibility_outlined, size: 18),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    timerViewLabel(state),
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.infoText.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // On a narrow phone the label needs this space more.
+                  if (constraints.maxWidth >= 120) ...[
+                    const Icon(Icons.visibility_outlined, size: 18),
+                    const SizedBox(width: 7),
+                  ],
+                  Flexible(
+                    child: Text(
+                      timerViewLabel(state),
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.infoText.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(Icons.expand_more, size: 20),
-              ],
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_more, size: 20),
+                ],
+              ),
             ),
           ),
         ),

@@ -137,9 +137,11 @@ class RemotePenaltyEngine extends PenaltyEngine {
       _state.clearTimersForNewGame();
       _state.clearRemoteRosters();
       _state.clearTypedNumbers();
+      _state.history.startGame(gameId);
       return;
     }
 
+    _state.history.startGame(gameId);
     final saved = _savedNumbers;
     if (saved != null && saved.gameId == gameId) {
       for (final MapEntry(key: team, value: numbers) in saved.byTeam.entries) {
@@ -236,6 +238,7 @@ class RemotePenaltyEngine extends PenaltyEngine {
       'ScoreBoard.CurrentGame.Clock(Jam).Number',
       // Period clock
       'ScoreBoard.CurrentGame.Clock(Period).Number',
+      'ScoreBoard.CurrentGame.Clock(Period).Time',
       // In-jam flag (more reliable than clock running for jam state)
       'ScoreBoard.CurrentGame.InJam',
       // Team names and colors
@@ -341,6 +344,11 @@ class RemotePenaltyEngine extends PenaltyEngine {
         continue;
       }
 
+      if (key == 'ScoreBoard.CurrentGame.Clock(Period).Time') {
+        delta.periodClockMs = _parseInt(value);
+        continue;
+      }
+
       final teamNameMatch = _reTeamName.firstMatch(key);
       if (teamNameMatch != null) {
         delta.teamNames[int.parse(teamNameMatch.group(1)!)] =
@@ -438,6 +446,9 @@ class RemotePenaltyEngine extends PenaltyEngine {
     if (jamRunning != null) _state.jamRunning = jamRunning;
     if (delta.jamNumber != null) _state.jamNumber = delta.jamNumber!;
     if (delta.periodNumber != null) _state.periodNumber = delta.periodNumber!;
+    if (delta.periodClockMs case final ms?) {
+      _state.periodClock = Duration(milliseconds: ms);
+    }
 
     for (final e in delta.teamNames.entries) {
       _state.updateTeam(e.key, name: e.value);
@@ -481,6 +492,8 @@ class RemotePenaltyEngine extends PenaltyEngine {
     } else if (jamWasRunning && !jamNowRunning) {
       _state.onJamEnd();
     }
+    // Also covers reconnecting mid-jam, and a jam number that arrives late.
+    if (_inJamReported) _state.recordRunningJam();
   }
 
   void _parseState(Map<String, dynamic> stateMap) {
@@ -631,6 +644,7 @@ class _WsDelta {
   bool? jamClockRunning;
   int? jamNumber;
   int? periodNumber;
+  int? periodClockMs;
   final Map<int, String> teamNames = {};
   // team -> {(source, channel): color}, e.g. {1: {('operator','fg'): Color(...)}}
   final Map<int, Map<(String, String), Color>> teamColors = {};

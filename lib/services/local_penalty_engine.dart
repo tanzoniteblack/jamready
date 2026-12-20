@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import '../models/penalty_box_state.dart';
+import 'box_history_store.dart';
 import 'penalty_alerts.dart';
 import 'penalty_engine.dart';
 
@@ -46,6 +47,7 @@ class LocalPenaltyEngine extends PenaltyEngine with WidgetsBindingObserver {
     // Start in jam-running mode so timers are live immediately
     _state.jamNumber = 1;
     _state.onJamStart();
+    await BoxHistoryStore.attach(_state.history);
   }
 
   @override

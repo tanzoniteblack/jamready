@@ -113,9 +113,9 @@ class PbmScreen extends StatelessWidget {
     return standardAppBar(
       context: context,
       leading: const Icon(Icons.arrow_back, color: Colors.white70),
-      // In landscape the signals button sits left of the status bar, so the
+      // In landscape the helper buttons sit left of the status bar, so the
       // pause/resume button alone holds the far right edge.
-      signalsAction: !isLandscape,
+      helperActions: !isLandscape,
       title: Row(
         children: [
           if (isLandscape)
@@ -135,6 +135,7 @@ class PbmScreen extends StatelessWidget {
           ConnectionDot(state: state),
           if (isLandscape) ...[
             const SizedBox(width: 8),
+            const BoxHistoryButton(),
             const SignalsHelperButton(),
             const SizedBox(width: 8),
             Expanded(

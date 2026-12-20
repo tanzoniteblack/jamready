@@ -91,6 +91,38 @@ void main() {
     },
   );
 
+  test('history gets jam numbers and the period clock', () async {
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    await waitUntil(
+      () => !state.jamRunning && state.history.current == null,
+      label: 'new game is between jams with no history',
+    );
+    await clockAction(operatorClient.stopJam);
+    final seat = state.team1Blocker1;
+    state.seatSkater(
+      seat: seat,
+      number: '42',
+      position: SkaterPosition.blocker,
+    );
+    final trip = state.history.current!.trips.single;
+    expect(trip.betweenJams, isTrue);
+    expect(trip.jam, isNull);
+    expect(trip.inClock, isNotNull);
+
+    log('action: startJam');
+    await clockAction(operatorClient.startJam);
+    await waitUntil(
+      () => trip.jam == (period: 1, jam: 1),
+      label: 'the trip is listed under the jam that started',
+    );
+    await Future.delayed(const Duration(seconds: 5));
+    state.clearSeat(seat);
+    expect(trip.outClock, lessThan(trip.inClock!));
+    expect(trip.outJam, (period: 1, jam: 1));
+    await clockAction(operatorClient.stopJam);
+  });
+
   test('the number list only holds the current game', () async {
     // Skater IDs are unique per game, unlike the IDs reused by other tests.
     const firstId = 'cccccccc-1111-2222-3333-444444444444';
