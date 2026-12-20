@@ -20,6 +20,8 @@ class ScoreboardOperatorClient {
   Future<void> startNewGame({
     Duration? timeToDerby,
     String ruleset = 'WFTDARuleset',
+    String team1 = '',
+    String team2 = '',
   }) async {
     _channel.sink.add(
       jsonEncode({
@@ -30,8 +32,8 @@ class ScoreboardOperatorClient {
     final message = {
       'action': 'StartNewGame',
       'data': {
-        'Team1': '',
-        'Team2': '',
+        'Team1': team1,
+        'Team2': team2,
         'Ruleset': ruleset,
         'IntermissionClock': timeToDerby != null
             ? '${timeToDerby.inMilliseconds}'
@@ -84,6 +86,17 @@ class ScoreboardOperatorClient {
       'ScoreBoard.CurrentGame.Team($teamNumber).Skater($skaterId).RosterNumber',
       number,
     );
+  }
+
+  /// Creates a reusable team with a roster of [numbers], as the scoreboard's
+  /// team editor does. Pass [teamId] to [startNewGame] to play that team.
+  void prepareTeam(String teamId, List<String> numbers) {
+    setValue('ScoreBoard.PreparedTeam($teamId).TeamName', teamId);
+    for (final number in numbers) {
+      final skater = 'ScoreBoard.PreparedTeam($teamId).Skater($teamId-$number)';
+      setValue('$skater.Name', 'Skater $number');
+      setValue('$skater.RosterNumber', number);
+    }
   }
 
   /// Puts a rostered skater in a team's jammer position, as the scoreboard's

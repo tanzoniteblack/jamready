@@ -447,6 +447,123 @@ void main() {
     });
   });
 
+  group('skater numbers', () {
+    Map<String, dynamic> game(String id, Map<String, String?> roster) => {
+      'ScoreBoard.CurrentGame.Game': id,
+      for (final MapEntry(key: skater, value: number) in roster.entries)
+        'ScoreBoard.CurrentGame.Team(1).Skater($skater).RosterNumber': number,
+    };
+
+    test('a new game replaces roster and typed numbers', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      state.setSkaterNumber(state.team1Blocker1, '77');
+      expect(state.knownNumbers(1), ['10', '77']);
+
+      await sendAndPump(channel, game('game-two', {'a': null, 'b': '42'}));
+      expect(state.knownNumbers(1), ['42']);
+      await engine.dispose();
+    });
+
+    test('losing the connection keeps the current game numbers', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      state.setSkaterNumber(state.team1Blocker1, '77');
+
+      engine.disconnect();
+      expect(state.knownNumbers(1), ['10', '77']);
+      await engine.dispose();
+    });
+
+    for (final (nextGame, expected) in [
+      ('game-one', ['10', '77']),
+      ('game-two', ['10']),
+    ]) {
+      test('reconnecting into $nextGame shows $expected', () async {
+        final channels = [FakeWebSocketChannel(), FakeWebSocketChannel()];
+        var connections = 0;
+        final state = makeState();
+        final engine = RemotePenaltyEngine(
+          state,
+          channelFactory: (_) => channels[connections++],
+          wakelockEnable: () {},
+          wakelockDisable: () {},
+        );
+        await engine.connect('http://localhost:8000');
+        await sendAndPump(channels[0], game('game-one', {'a': '10'}));
+        state.setSkaterNumber(state.team1Blocker1, '77');
+
+        await engine.reconnect();
+        await sendAndPump(channels[1], game(nextGame, {'b': '10'}));
+        expect(state.knownNumbers(1), expected);
+        await engine.dispose();
+      });
+
+      test('restarting the app into $nextGame shows $expected', () async {
+        final first = await setupEngine();
+        await sendAndPump(first.channel, game('game-one', {'a': '10'}));
+        first.state.setSkaterNumber(first.state.team1Blocker1, '77');
+        await pumpEventQueue();
+        await first.engine.dispose();
+
+        final second = await setupEngine();
+        await sendAndPump(second.channel, game(nextGame, {'b': '10'}));
+        expect(second.state.knownNumbers(1), expected);
+        await second.engine.dispose();
+      });
+    }
+
+    test('numbers saved by older versions are not restored', () async {
+      SharedPreferences.setMockInitialValues({
+        'jambox_known_t1': ['1', '2', '3'],
+      });
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      expect(state.knownNumbers(1), ['10']);
+      await engine.dispose();
+    });
+
+    test('follows renumbered and removed roster skaters', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10', 'b': '20'}));
+      await sendAndPump(channel, game('game-one', {'a': '11', 'b': null}));
+      expect(state.knownNumbers(1), ['11']);
+      expect(state.lookupSkaterId(1, '20'), isNull);
+      await engine.dispose();
+    });
+
+    test('flushing keeps the roster only while connected', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      expect(state.canFlushNumbers(1), isFalse);
+      state.setSkaterNumber(state.team1Blocker1, '77');
+      expect(state.canFlushNumbers(1), isTrue);
+
+      state.flushNumbers(1);
+      expect(state.knownNumbers(1), ['10']);
+
+      engine.disconnect();
+      expect(state.canFlushNumbers(1), isTrue);
+      state.flushNumbers(1);
+      expect(state.knownNumbers(1), isEmpty);
+      await engine.dispose();
+    });
+
+    test('flushed numbers stay gone after an app restart', () async {
+      final first = await setupEngine();
+      await sendAndPump(first.channel, game('game-one', {}));
+      first.state.setSkaterNumber(first.state.team1Blocker1, '77');
+      first.state.flushNumbers(1);
+      await pumpEventQueue();
+      await first.engine.dispose();
+
+      final second = await setupEngine();
+      await sendAndPump(second.channel, game('game-one', {}));
+      expect(second.state.knownNumbers(1), isEmpty);
+      await second.engine.dispose();
+    });
+  });
+
   group('reconnecting', () {
     test('failed retries leave the locally stopped jam alone', () {
       fakeAsync((fake) {

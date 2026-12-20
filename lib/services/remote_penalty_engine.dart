@@ -11,6 +11,7 @@ import '../models/penalty_box_state.dart';
 import 'penalty_alerts.dart';
 import 'penalty_engine.dart';
 import 'local_penalty_engine.dart';
+import 'typed_number_store.dart';
 
 class _LongStringOutput extends LogOutput {
   @override
@@ -103,7 +104,52 @@ class RemotePenaltyEngine extends PenaltyEngine {
   /// Sets up the local engine. Runs once: reconnect attempts call this too,
   /// and re-initializing would restart the jam and reset the jam number.
   @override
-  Future<void> initialize() => _localInit ??= _localEngine.initialize();
+  Future<void> initialize() => _localInit ??= _initialize();
+
+  // Numbers saved by an earlier run, restored if its game is still current.
+  TypedNumbers? _savedNumbers;
+
+  Future<void> _initialize() async {
+    _savedNumbers = await TypedNumberStore.load();
+    _state.onTypedNumbersChanged = _saveTypedNumbers;
+    await _localEngine.initialize();
+  }
+
+  /// Typed numbers belong to a game, so they are only saved once it is known.
+  void _saveTypedNumbers() {
+    final gameId = _currentGameId;
+    if (gameId == null) return;
+    TypedNumberStore.save((
+      gameId: gameId,
+      byTeam: {
+        for (final t in const [1, 2]) t: _state.typedNumbers(t),
+      },
+    ));
+  }
+
+  void _onGameReported(String gameId) {
+    final previous = _currentGameId;
+    if (previous == gameId) return;
+    _currentGameId = gameId;
+
+    if (previous != null) {
+      _log.i('New remote game detected; clearing timers and skater numbers');
+      _state.clearTimersForNewGame();
+      _state.clearRemoteRosters();
+      _state.clearTypedNumbers();
+      return;
+    }
+
+    final saved = _savedNumbers;
+    if (saved != null && saved.gameId == gameId) {
+      for (final MapEntry(key: team, value: numbers) in saved.byTeam.entries) {
+        for (final number in numbers) {
+          _state.addTypedNumber(team, number);
+        }
+      }
+    }
+    _saveTypedNumbers();
+  }
 
   Future<void> connect(String url) async {
     if (_isConnected || _isConnecting) return;
@@ -317,10 +363,9 @@ class RemotePenaltyEngine extends PenaltyEngine {
       final skaterMatch = _reSkaterNumber.firstMatch(key);
       if (skaterMatch != null) {
         final t = int.parse(skaterMatch.group(1)!);
-        final number = value?.toString() ?? '';
-        if (number.isNotEmpty) {
-          (delta.rosterNumbers[t] ??= {})[skaterMatch.group(2)!] = number;
-        }
+        // CRG sends null when a skater is removed from the roster.
+        (delta.rosterNumbers[t] ??= {})[skaterMatch.group(2)!] =
+            value?.toString() ?? '';
         continue;
       }
 
@@ -384,14 +429,7 @@ class RemotePenaltyEngine extends PenaltyEngine {
     final jamWasRunning = _state.jamRunning;
 
     final gameId = delta.gameId;
-    if (gameId != null && gameId.isNotEmpty) {
-      if (_currentGameId != null && _currentGameId != gameId) {
-        _log.i('New remote game detected; clearing timers and roster mappings');
-        _state.clearTimersForNewGame();
-        _state.clearRemoteRosters();
-      }
-      _currentGameId = gameId;
-    }
+    if (gameId != null && gameId.isNotEmpty) _onGameReported(gameId);
 
     // The jam clock is only a fallback for scoreboards without InJam.
     if (delta.inJam != null) _inJamReported = true;
@@ -597,7 +635,7 @@ class _WsDelta {
   // team -> {(source, channel): color}, e.g. {1: {('operator','fg'): Color(...)}}
   final Map<int, Map<(String, String), Color>> teamColors = {};
   final Map<int, Map<String, String>> rosterNumbers =
-      {}; // team -> {uuid: number}
+      {}; // team -> {uuid: number (empty if removed)}
   final List<(int team, String uuid, String role)> skaterRoles = [];
   final Map<int, String?> lineupJammers = {}; // team -> uuid (null if empty)
   final List<(int team, Map<dynamic, dynamic> data)> legacyRosters = [];

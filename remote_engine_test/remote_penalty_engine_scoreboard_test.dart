@@ -91,6 +91,148 @@ void main() {
     },
   );
 
+  test('the number list only holds the current game', () async {
+    // Skater IDs are unique per game, unlike the IDs reused by other tests.
+    const firstId = 'cccccccc-1111-2222-3333-444444444444';
+    const removedId = 'cccccccc-1111-2222-3333-555555555555';
+    const secondId = 'cccccccc-1111-2222-3333-666666666666';
+
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    operatorClient.addSkater(1, firstId, '17');
+    operatorClient.addSkater(1, removedId, '18');
+    await waitUntil(
+      () => state.knownNumbers(1).join(',') == '17,18',
+      label: 'only the first game roster is listed',
+    );
+    operatorClient.setValue(
+      'ScoreBoard.CurrentGame.Team(1).Skater($removedId)',
+      null,
+    );
+    await waitUntil(
+      () => state.knownNumbers(1).join(',') == '17',
+      label: 'a skater removed from the roster leaves the list',
+    );
+    state.setSkaterNumber(state.team1Blocker1, '77');
+    expect(state.knownNumbers(1), ['17', '77']);
+
+    log('action: reconnect during the same game');
+    await engine.reconnect();
+    await waitUntil(
+      () => state.connectionStatus == ConnectionStatus.connected,
+      label: 'penalty engine reconnects',
+    );
+    await Future.delayed(const Duration(seconds: 1));
+    expect(state.knownNumbers(1), ['17', '77']);
+
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    await waitUntil(
+      () => state.knownNumbers(1).isEmpty,
+      label: 'the new game clears the list',
+    );
+    operatorClient.addSkater(1, secondId, '42');
+    await waitUntil(
+      () => state.knownNumbers(1).join(',') == '42',
+      label: 'only the second game roster is listed',
+    );
+  });
+
+  Future<void> waitForNumbers(
+    PenaltyBoxState state,
+    int team,
+    List<String> numbers,
+  ) => waitUntil(
+    () => state.knownNumbers(team).join(',') == numbers.join(','),
+    label: 'team $team number list is $numbers',
+  );
+
+  test('back-to-back games between the same teams relist their rosters, '
+      'without typed numbers', () async {
+    operatorClient.prepareTeam('numbers-home', ['10', '11']);
+    operatorClient.prepareTeam('numbers-away', ['20', '21']);
+
+    for (var game = 1; game <= 2; game++) {
+      log('action: startNewGame ($game)');
+      await operatorClient.startNewGame(
+        team1: 'numbers-home',
+        team2: 'numbers-away',
+      );
+      await waitForNumbers(state, 1, ['10', '11']);
+      await waitForNumbers(state, 2, ['20', '21']);
+
+      state.setSkaterNumber(state.team1Blocker1, '77');
+      state.setSkaterNumber(state.team2Blocker1, '88');
+      expect(state.knownNumbers(1), ['10', '11', '77']);
+      expect(state.knownNumbers(2), ['20', '21', '88']);
+    }
+  });
+
+  test(
+    'a game started while disconnected clears the list on reconnect',
+    () async {
+      operatorClient.prepareTeam('offline-one', ['10']);
+      operatorClient.prepareTeam('offline-two', ['42']);
+      await operatorClient.startNewGame(team1: 'offline-one');
+      await waitForNumbers(state, 1, ['10']);
+      state.setSkaterNumber(state.team1Blocker1, '77');
+
+      log('action: disconnect, then startNewGame');
+      engine.disconnect();
+      await operatorClient.startNewGame(team1: 'offline-two');
+      expect(
+        state.knownNumbers(1),
+        ['10', '77'],
+        reason:
+            'assumed to be the same game until the scoreboard says otherwise',
+      );
+
+      await engine.reconnect();
+      await waitForNumbers(state, 1, ['42']);
+    },
+  );
+
+  test('typed numbers survive an app restart only within their game', () async {
+    operatorClient.prepareTeam('restart-team', ['10']);
+    await operatorClient.startNewGame(team1: 'restart-team');
+    await waitForNumbers(state, 1, ['10']);
+    state.setSkaterNumber(state.team1Blocker1, '77');
+
+    Future<void> restartApp() async {
+      await engine.dispose();
+      state = PenaltyBoxState();
+      engine = RemotePenaltyEngine(state);
+      await engine.connect('ws://$host:$port');
+    }
+
+    log('action: restart during the same game');
+    await restartApp();
+    await waitForNumbers(state, 1, ['10', '77']);
+
+    log('action: restart into a new game');
+    await engine.dispose();
+    await operatorClient.startNewGame(team1: 'restart-team');
+    await restartApp();
+    await waitForNumbers(state, 1, ['10']);
+  });
+
+  test('flushing drops typed numbers but not the live roster', () async {
+    operatorClient.prepareTeam('flush-team', ['10']);
+    await operatorClient.startNewGame(team1: 'flush-team');
+    await waitForNumbers(state, 1, ['10']);
+    state.setSkaterNumber(state.team1Blocker1, '77');
+
+    state.flushNumbers(1);
+    expect(state.knownNumbers(1), ['10']);
+
+    log('action: flush while disconnected, then reconnect');
+    engine.disconnect();
+    state.flushNumbers(1);
+    expect(state.knownNumbers(1), isEmpty);
+    await engine.reconnect();
+    await waitForNumbers(state, 1, ['10']);
+  });
+
   test('the jam clock running out leaves the penalty timers running', () async {
     log('action: startNewGame');
     await operatorClient.startNewGame();

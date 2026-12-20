@@ -10,6 +10,8 @@ Future<void> _openDialog(
   Listenable? lineupChanges,
   Set<String> Function()? readOnTrack,
   void Function(SkaterEntryResult?)? onResult,
+  List<String> Function()? readKnown,
+  VoidCallback? onClear,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -18,9 +20,11 @@ Future<void> _openDialog(
           onPressed: () async {
             final result = await showSkaterEntryDialog(
               context,
-              knownNumbers: knownNumbers,
+              knownNumbers: readKnown ?? () => knownNumbers,
+              canClearNumbers: () => onClear != null,
+              onClearNumbers: onClear,
               onTrackNumbers: readOnTrack ?? () => onTrackNumbers,
-              lineupChanges: lineupChanges,
+              numberChanges: lineupChanges,
             );
             onResult?.call(result);
           },
@@ -119,5 +123,66 @@ void main() {
 
     expect(_chipBorder(tester, '21'), Colors.white24);
     expect(_chipBorder(tester, '43'), Colors.blue.shade700);
+  });
+
+  testWidgets('a long list scrolls and its last number can be picked', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SkaterEntryResult? result;
+    await _openDialog(
+      tester,
+      knownNumbers: [for (var i = 100; i < 200; i++) '$i'],
+      onResult: (r) => result = r,
+    );
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    expect(find.text('CANCEL').hitTestable(), findsOneWidget);
+    expect(find.text('#199').hitTestable(), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('#199'),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#199'));
+    await tester.pumpAndSettle();
+
+    expect(result?.number, '199');
+  });
+
+  testWidgets('clearing the list asks first, then switches to typing', (
+    tester,
+  ) async {
+    var numbers = ['21', '43'];
+    await _openDialog(
+      tester,
+      readKnown: () => numbers,
+      onClear: () => numbers = [],
+    );
+
+    await tester.tap(find.text('CLEAR LIST'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('KEEP'));
+    await tester.pumpAndSettle();
+    expect(find.text('#21'), findsOneWidget);
+
+    await tester.tap(find.text('CLEAR LIST'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CLEAR'));
+    await tester.pumpAndSettle();
+    expect(numbers, isEmpty);
+    expect(find.text('#21'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('no clear button when there is nothing to clear', (tester) async {
+    await _openDialog(tester);
+    expect(find.text('CLEAR LIST'), findsNothing);
   });
 }

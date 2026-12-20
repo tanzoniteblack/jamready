@@ -92,9 +92,11 @@ class _SeatCardState extends State<SeatCard>
           : SkaterPosition.blocker,
       teamName: state.teamInfo(seat.teamIndex).name,
       barrierDismissible: true,
-      knownNumbers: state.knownNumbers(seat.teamIndex),
+      knownNumbers: () => state.knownNumbers(seat.teamIndex),
       onTrackNumbers: () => state.onTrackNumbers(seat.teamIndex),
-      lineupChanges: state,
+      canClearNumbers: () => state.canFlushNumbers(seat.teamIndex),
+      onClearNumbers: () => state.flushNumbers(seat.teamIndex),
+      numberChanges: state,
     );
     if (result != null && mounted) {
       state.setSkaterNumber(seat, result.number, position: result.position);

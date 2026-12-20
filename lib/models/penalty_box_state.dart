@@ -113,9 +113,9 @@ class PenaltyBoxState extends ChangeNotifier {
   final Map<String, String> _rosterTeam1 = {};
   final Map<String, String> _rosterTeam2 = {};
 
-  // Known skater numbers (from roster + local history)
-  final Set<String> _knownNumbersTeam1 = {};
-  final Set<String> _knownNumbersTeam2 = {};
+  // Numbers typed on this device during the current game, kept apart from the
+  // roster so each can be cleared on its own.
+  final Map<int, Set<String>> _typedNumbers = {1: {}, 2: {}};
 
   // Active seats: indexed by seat id
   // Seat layout (4 per team): jammer, blocker1–3
@@ -169,7 +169,7 @@ class PenaltyBoxState extends ChangeNotifier {
   }
 
   /// Clears active and queued penalty timers when the remote scoreboard moves
-  /// to a different game. This deliberately preserves team and roster data.
+  /// to a different game. Rosters and typed numbers are cleared separately.
   void clearTimersForNewGame() {
     for (final seat in seats) {
       seat.clear();
@@ -181,7 +181,6 @@ class PenaltyBoxState extends ChangeNotifier {
   }
 
   /// Discards remote roster mappings so the next game snapshot is authoritative.
-  /// Known skater numbers remain as local entry history.
   void clearRemoteRosters() {
     _rosterTeam1.clear();
     _rosterTeam2.clear();
@@ -307,23 +306,28 @@ class PenaltyBoxState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Map<String, String> _roster(int teamIdx) =>
+      teamIdx == 1 ? _rosterTeam1 : _rosterTeam2;
+
+  /// Records a skater's roster number, replacing any earlier number they had.
+  /// An empty number removes the skater from the roster.
   void updateRoster(int teamIdx, String skaterNumber, String skaterId) {
-    if (teamIdx == 1) {
-      _rosterTeam1[skaterNumber] = skaterId;
-    } else {
-      _rosterTeam2[skaterNumber] = skaterId;
+    final roster = _roster(teamIdx);
+    final numbersById = _uuidToNumber(teamIdx);
+    final previous = numbersById.remove(skaterId);
+    if (previous != null && roster[previous] == skaterId) {
+      roster.remove(previous);
     }
-    _uuidToNumber(teamIdx)[skaterId] = skaterNumber;
-    addKnownNumber(teamIdx, skaterNumber);
+    if (skaterNumber.isNotEmpty) {
+      roster[skaterNumber] = skaterId;
+      numbersById[skaterId] = skaterNumber;
+    }
     // An open jammer seat shows the scoreboard jammer's number.
     notifyListeners();
   }
 
-  String? lookupSkaterId(int teamIdx, String skaterNumber) {
-    return teamIdx == 1
-        ? _rosterTeam1[skaterNumber]
-        : _rosterTeam2[skaterNumber];
-  }
+  String? lookupSkaterId(int teamIdx, String skaterNumber) =>
+      _roster(teamIdx)[skaterNumber];
 
   // Reverse UUID→number lookup, used to resolve the scoreboard's jammer.
   final Map<String, String> _uuidToNumber1 = {};
@@ -442,20 +446,58 @@ class PenaltyBoxState extends ChangeNotifier {
   String? displayNumber(SkaterSeat seat) =>
       seat.isOccupied ? seat.skaterNumber : pendingNumber(seat);
 
-  VoidCallback? _onKnownNumbersChanged;
+  /// Called whenever the typed numbers change, so they can be saved.
+  VoidCallback? onTypedNumbersChanged;
 
-  void setKnownNumbersSaveCallback(VoidCallback? cb) =>
-      _onKnownNumbersChanged = cb;
+  /// Numbers typed on this device during the current game.
+  List<String> typedNumbers(int teamIdx) =>
+      _typedNumbers[teamIdx]!.toList()..sort();
 
-  List<String> knownNumbers(int teamIdx) {
-    final s = teamIdx == 1 ? _knownNumbersTeam1 : _knownNumbersTeam2;
-    return s.toList()..sort();
+  /// Numbers to offer for a team in the current game: the scoreboard roster
+  /// plus any typed on this device.
+  List<String> knownNumbers(int teamIdx) => {
+    ..._roster(teamIdx).keys,
+    ..._typedNumbers[teamIdx]!,
+  }.where((n) => n != '?').toList()..sort();
+
+  /// Remembers a typed number. Numbers already on the roster are skipped, so
+  /// they leave the list if the scoreboard removes them.
+  void addTypedNumber(int teamIdx, String number) {
+    if (number.isEmpty || number == '?') return;
+    if (_roster(teamIdx).containsKey(number)) return;
+    if (!_typedNumbers[teamIdx]!.add(number)) return;
+    onTypedNumbersChanged?.call();
+    notifyListeners();
   }
 
-  void addKnownNumber(int teamIdx, String number) {
-    if (number.isEmpty || number == '?') return;
-    final set = teamIdx == 1 ? _knownNumbersTeam1 : _knownNumbersTeam2;
-    if (set.add(number)) _onKnownNumbersChanged?.call();
+  /// Forgets every typed number, for when the game changes.
+  void clearTypedNumbers() {
+    for (final numbers in _typedNumbers.values) {
+      numbers.clear();
+    }
+    onTypedNumbersChanged?.call();
+    notifyListeners();
+  }
+
+  // While connected the roster is the scoreboard's current one, so only typed
+  // numbers can be stale. Once disconnected, the roster can be stale too.
+  bool get _rosterIsLive => connectionStatus == ConnectionStatus.connected;
+
+  /// Whether [flushNumbers] would remove anything for a team.
+  bool canFlushNumbers(int teamIdx) =>
+      _typedNumbers[teamIdx]!.isNotEmpty ||
+      (!_rosterIsLive && _roster(teamIdx).isNotEmpty);
+
+  /// Empties a team's number list at the user's request. The roster is kept
+  /// while connected; otherwise it comes back with the next connection.
+  void flushNumbers(int teamIdx) {
+    _typedNumbers[teamIdx]!.clear();
+    if (!_rosterIsLive) {
+      _roster(teamIdx).clear();
+      _uuidToNumber(teamIdx).clear();
+    }
+    onTypedNumbersChanged?.call();
+    notifyListeners();
   }
 
   void onJamStart() {
@@ -644,7 +686,7 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.skaterNumber = number;
     }
     if (position != null) seat.position = position;
-    addKnownNumber(seat.teamIndex, number);
+    addTypedNumber(seat.teamIndex, number);
     notifyListeners();
   }
 

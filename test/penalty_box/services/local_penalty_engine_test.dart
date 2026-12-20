@@ -34,8 +34,9 @@ void main() {
       expect(state.jamNumber, 1);
     });
 
-    test('loads known numbers from SharedPreferences', () async {
+    test('starts with no numbers, whatever earlier games saved', () async {
       SharedPreferences.setMockInitialValues({
+        'jambox_known_game': 'game-one',
         'jambox_known_t1': ['10', '42'],
         'jambox_known_t2': ['99'],
       });
@@ -43,8 +44,8 @@ void main() {
       final state = makeState();
       await startEngine(state);
 
-      expect(state.knownNumbers(1), containsAll(['10', '42']));
-      expect(state.knownNumbers(2), contains('99'));
+      expect(state.knownNumbers(1), isEmpty);
+      expect(state.knownNumbers(2), isEmpty);
     });
 
     test('works cleanly with empty SharedPreferences', () async {
@@ -382,36 +383,6 @@ void main() {
 
       expectTimeRemaining(state.team1Jammer, const Duration(seconds: 15));
       expect(state.team1Jammer.unmatchedPenalties, 1);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Known number persistence
-  // ---------------------------------------------------------------------------
-
-  group('Known number persistence', () {
-    test('numbers added are saved to SharedPreferences', () async {
-      final state = makeState();
-      await startEngine(state);
-
-      state.addKnownNumber(1, '77');
-      // Give the async save a moment
-      await Future.delayed(const Duration(milliseconds: 50));
-
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('jambox_known_t1'), contains('77'));
-    });
-
-    test('saved numbers are loaded back on next initialize', () async {
-      SharedPreferences.setMockInitialValues({
-        'jambox_known_t1': ['55'],
-        'jambox_known_t2': <String>[],
-      });
-
-      final state = makeState();
-      await startEngine(state);
-
-      expect(state.knownNumbers(1), contains('55'));
     });
   });
 
