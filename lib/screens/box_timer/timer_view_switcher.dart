@@ -120,25 +120,30 @@ String timerViewLabelForRole(AppRole role, PenaltyBoxState state) =>
       AppRole.team2BlockersOnly => '${state.team2.name} · Blockers only',
     };
 
+/// Every timer view, the current one included. Views of the same kind as the
+/// current one come first, then the other kind starting with the current
+/// team's, then the specialist views.
 List<AppRole> orderedTimerViews(PenaltyBoxState state) {
   final current = state.role;
-  final fullViews = [AppRole.team1Full, AppRole.team2Full];
-  final blockerViews = [AppRole.team1BlockersOnly, AppRole.team2BlockersOnly];
+  const fullViews = [AppRole.team1Full, AppRole.team2Full];
+  const blockerViews = [AppRole.team1BlockersOnly, AppRole.team2BlockersOnly];
 
   if (fullViews.contains(current)) {
+    final sibling = _blockerViewFor(current);
     return [
-      ...fullViews.where((role) => role != current),
-      _blockerViewFor(current),
-      ...blockerViews.where((role) => role != _blockerViewFor(current)),
+      ...fullViews,
+      sibling,
+      ...blockerViews.where((role) => role != sibling),
       AppRole.pbm,
       AppRole.solo,
     ];
   }
   if (blockerViews.contains(current)) {
+    final sibling = _fullViewFor(current);
     return [
-      ...blockerViews.where((role) => role != current),
-      _fullViewFor(current),
-      ...fullViews.where((role) => role != _fullViewFor(current)),
+      ...blockerViews,
+      sibling,
+      ...fullViews.where((role) => role != sibling),
       AppRole.pbm,
       AppRole.solo,
     ];
@@ -179,10 +184,20 @@ class _TimerViewOption extends StatelessWidget {
         ListTile(
           contentPadding: EdgeInsets.zero,
           onTap: onTap,
+          // The same eye as the switcher marks the view already showing;
+          // the others keep the space so the names line up.
+          leading: SizedBox(
+            width: 24,
+            child: selected
+                ? const Icon(
+                    Icons.visibility_outlined,
+                    color: Colors.deepOrangeAccent,
+                    semanticLabel: 'Showing now',
+                  )
+                : null,
+          ),
+          minLeadingWidth: 24,
           title: Text(timerViewLabelForRole(role, state)),
-          trailing: selected
-              ? const Icon(Icons.check, color: Colors.deepOrangeAccent)
-              : null,
           textColor: selected ? Colors.deepOrange.shade200 : Colors.white,
           dense: false,
         ),
