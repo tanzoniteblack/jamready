@@ -141,8 +141,8 @@ Future<void> _jamBoxScreens(WidgetTester tester) async {
       .state;
 
   for (final number in ['7', '12', '23', '31', '44', '58', '86', '99']) {
-    state.addKnownNumber(1, number);
-    state.addKnownNumber(2, number);
+    state.addTypedNumber(1, number);
+    state.addTypedNumber(2, number);
   }
   state.seatSkater(
     seat: state.team1Jammer,
