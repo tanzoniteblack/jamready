@@ -954,7 +954,7 @@ class _HeaderPenaltyButton extends StatelessWidget {
 }
 
 /// Bottom sheet for fine-tuning a seat's timer and releasing the skater.
-/// The timer display is frozen at the value when the sheet opened.
+/// Shows the change the buttons add up to, which APPLY adds to the timer.
 class _SeatAdjustSheet extends StatefulWidget {
   final SkaterSeat seat;
   final PenaltyBoxState state;
@@ -966,24 +966,53 @@ class _SeatAdjustSheet extends StatefulWidget {
 }
 
 class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
-  late Duration _displayTime;
+  // Changes waiting for APPLY, kept apart from the timer: it goes on running
+  // while the sheet is open, and that time must still count.
+  //
+  // Penalties added (or, below zero, removed) with ±30s, which do just what
+  // the card's +30 and −30 buttons do.
+  int _penalties = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _displayTime = widget.seat.timeRemaining;
-  }
+  // Time added or taken off with ±1s, after the penalty changes.
+  Duration _change = Duration.zero;
 
-  void _adjust(int seconds) {
-    setState(() {
-      final next = _displayTime + Duration(seconds: seconds);
-      _displayTime = next < Duration.zero ? Duration.zero : next;
-    });
-  }
+  static const _penalty = Duration(seconds: 30);
 
-  void _done(BuildContext context) {
-    final delta = _displayTime - widget.seat.timeRemaining;
-    if (delta != Duration.zero) widget.state.adjustTime(widget.seat, delta);
+  static Duration _atLeastZero(Duration d) => d.isNegative ? Duration.zero : d;
+
+  // The timer after the penalty changes. Taking off a penalty never takes it
+  // below zero, as on the card.
+  Duration get _timeAfterPenalties =>
+      _atLeastZero(widget.seat.timeRemaining + _penalty * _penalties);
+
+  /// How far APPLY would move the timer right now.
+  Duration get _totalChange =>
+      _atLeastZero(_timeAfterPenalties + _change) - widget.seat.timeRemaining;
+
+  bool get _canRemovePenalty => widget.seat.penaltyCount + _penalties > 1;
+
+  void _changePenalties(int by) => setState(() => _penalties += by);
+
+  void _adjust(int seconds) => setState(() {
+    final next = _atLeastZero(
+      _timeAfterPenalties + _change + Duration(seconds: seconds),
+    );
+    _change = next - _timeAfterPenalties;
+  });
+
+  void _apply(BuildContext context) {
+    final seat = widget.seat;
+    final state = widget.state;
+    // The skater may have been released at a jam start in the meantime.
+    if (seat.isOccupied) {
+      for (var i = 0; i < _penalties; i++) {
+        state.addPenaltyToSeat(seat);
+      }
+      for (var i = 0; i > _penalties; i--) {
+        state.removePenaltyFromSeat(seat);
+      }
+      if (_change != Duration.zero) state.adjustTime(seat, _change);
+    }
     Navigator.of(context).pop();
   }
 
@@ -1032,27 +1061,45 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
           ),
           const SizedBox(height: 20),
 
-          // Timer display with ±30s and ±1s controls
+          // ±30s and ±1s controls around the change APPLY will make
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Column(
                 children: [
-                  _SheetAdjustButton(label: '−30s', onTap: () => _adjust(-30)),
+                  _SheetAdjustButton(
+                    label: '−30s',
+                    // Like the card's −30, only while serving more than one.
+                    onTap: _canRemovePenalty
+                        ? () => _changePenalties(-1)
+                        : null,
+                  ),
                   const SizedBox(height: 6),
                   _SheetAdjustButton(label: '−1s', onTap: () => _adjust(-1)),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  formatPenaltyTime(_displayTime),
-                  style: AppTextStyles.clockTimeSmall.copyWith(fontSize: 48),
+              // Shrinks rather than crowding the buttons on a narrow phone.
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      formatTimeChange(_totalChange),
+                      key: const ValueKey('pending-time-change'),
+                      style: AppTextStyles.clockTimeSmall.copyWith(
+                        fontSize: 40,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Column(
                 children: [
-                  _SheetAdjustButton(label: '+30s', onTap: () => _adjust(30)),
+                  _SheetAdjustButton(
+                    label: '+30s',
+                    onTap: () => _changePenalties(1),
+                  ),
                   const SizedBox(height: 6),
                   _SheetAdjustButton(label: '+1s', onTap: () => _adjust(1)),
                 ],
@@ -1065,7 +1112,7 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () => _done(context),
+              onPressed: () => _apply(context),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white.withValues(alpha: 0.1),
                 foregroundColor: Colors.white,
@@ -1074,7 +1121,7 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
                 ),
               ),
               child: Text(
-                'DONE',
+                'APPLY',
                 style: AppTextStyles.buttonText.copyWith(fontSize: 15),
               ),
             ),
@@ -1105,29 +1152,45 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
   }
 }
 
+/// A change to a timer in whole seconds, signed, such as "−30s".
+String formatTimeChange(Duration change) {
+  final seconds = (change.inMilliseconds / 1000).round();
+  return seconds == 0 ? '0s' : '${seconds < 0 ? '−' : '+'}${seconds.abs()}s';
+}
+
 class _SheetAdjustButton extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
+
+  /// Null disables the button.
+  final VoidCallback? onTap;
 
   const _SheetAdjustButton({required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
-          border: Border.all(color: Colors.white24),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          label,
-          style: AppTextStyles.clockLabel.copyWith(
-            color: Colors.white70,
-            fontSize: 16,
-            letterSpacing: 0.5,
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.3,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              border: Border.all(color: Colors.white24),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              style: AppTextStyles.clockLabel.copyWith(
+                color: Colors.white70,
+                fontSize: 16,
+                letterSpacing: 0.5,
+              ),
+            ),
           ),
         ),
       ),

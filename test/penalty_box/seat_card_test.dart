@@ -77,6 +77,146 @@ void main() {
     expect(seat.timeRemaining, const Duration(seconds: 30));
   });
 
+  test('timer changes read as signed seconds', () {
+    expect(formatTimeChange(Duration.zero), '0s');
+    expect(formatTimeChange(const Duration(seconds: 5)), '+5s');
+    expect(formatTimeChange(const Duration(seconds: -90)), '−90s');
+    expect(formatTimeChange(const Duration(milliseconds: -27400)), '−27s');
+  });
+
+  group('adjust sheet', () {
+    // Opens with 30 seconds on the timer, then lets 3 of them run off.
+    Future<PenaltyBoxState> openSheet(
+      WidgetTester tester, {
+      int penalties = 1,
+    }) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = makeState()..onJamStart();
+      seatJammer(state, 1, '10', penalties: penalties);
+      await tester.pumpWidget(_jammerCard(state, 1));
+      await tester.longPress(find.text('SEATED'));
+      await tester.pump(const Duration(milliseconds: 500));
+      state.tick(const Duration(seconds: 3));
+      await tester.pump();
+      return state;
+    }
+
+    const changeKey = ValueKey('pending-time-change');
+    String pendingChange(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(changeKey)).data!;
+
+    // Buttons share their labels with the pending change, so skip that.
+    Future<void> tap(WidgetTester tester, String label) async {
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is Text && w.data == label && w.key != changeKey,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    testWidgets('APPLY without a change keeps the time that ran', (
+      tester,
+    ) async {
+      final state = await openSheet(tester);
+      expect(pendingChange(tester), '0s'); // no change yet
+      await tap(tester, 'APPLY');
+      expect(state.team1Jammer.timeRemaining, const Duration(seconds: 27));
+      expect(state.history.current!.trips.single.notes, isEmpty);
+    });
+
+    testWidgets('a change is added to the running timer', (tester) async {
+      final state = await openSheet(tester);
+      await tap(tester, '−1s');
+      expect(pendingChange(tester), '−1s');
+      state.tick(const Duration(seconds: 2));
+      await tap(tester, 'APPLY');
+      expect(state.team1Jammer.timeRemaining, const Duration(seconds: 24));
+      expect(
+        state.history.current!.trips.single.noteTexts,
+        contains('time adjusted -1s'),
+      );
+    });
+
+    testWidgets('+30s adds a penalty like the card\'s +30', (tester) async {
+      final state = await openSheet(tester);
+      await tap(tester, '+30s');
+      expect(pendingChange(tester), '+30s');
+      await tap(tester, 'APPLY');
+      final seat = state.team1Jammer;
+      expect(seat.penaltyCount, 2);
+      expect(seat.timeRemaining, const Duration(seconds: 57));
+      expect(
+        state.history.current!.trips.single.noteTexts,
+        contains('30s penalty added'),
+      );
+    });
+
+    testWidgets('+30s on a finished seat restarts it', (tester) async {
+      final state = await openSheet(tester);
+      final seat = state.team1Jammer;
+      state.tick(const Duration(seconds: 30)); // 3s past zero
+      await tester.pump();
+      await tap(tester, '+30s');
+      await tap(tester, 'APPLY');
+      expect(seat.timeRemaining, const Duration(seconds: 30));
+      expect(seat.overtime, Duration.zero);
+      expect(seat.isRunning, isTrue);
+    });
+
+    testWidgets('−30s is off for a single penalty', (tester) async {
+      final state = await openSheet(tester);
+      await tap(tester, '−30s');
+      expect(pendingChange(tester), '0s');
+      await tap(tester, 'APPLY');
+      expect(state.team1Jammer.timeRemaining, const Duration(seconds: 27));
+      expect(state.team1Jammer.penaltyCount, 1);
+    });
+
+    testWidgets('−30s takes back a +30s', (tester) async {
+      final state = await openSheet(tester);
+      await tap(tester, '+30s');
+      await tap(tester, '−30s');
+      expect(pendingChange(tester), '0s');
+      await tap(tester, 'APPLY');
+      expect(state.team1Jammer.penaltyCount, 1);
+      expect(state.history.current!.trips.single.notes, isEmpty);
+    });
+
+    testWidgets('−30s removes a penalty like the card\'s −30', (tester) async {
+      final state = await openSheet(tester, penalties: 2); // 0:57 left
+      state.tick(const Duration(seconds: 37)); // 0:20 left
+      await tester.pump();
+      await tap(tester, '−30s');
+      expect(pendingChange(tester), '−20s'); // stops at zero
+      await tap(tester, '+1s');
+      expect(pendingChange(tester), '−19s');
+      await tap(tester, 'APPLY');
+      final seat = state.team1Jammer;
+      expect(seat.penaltyCount, 1);
+      expect(seat.timeRemaining, const Duration(seconds: 1));
+      expect(
+        state.history.current!.trips.single.noteTexts,
+        containsAll(['30s penalty removed', 'time adjusted +1s']),
+      );
+      // At 0:01 the card buzzes a release warning; let it finish.
+      await tester.pump(const Duration(milliseconds: 300));
+    });
+
+    testWidgets('APPLY leaves a seat alone once its skater is released', (
+      tester,
+    ) async {
+      final state = await openSheet(tester);
+      await tap(tester, '+1s');
+      state.clearSeat(state.team1Jammer);
+      await tap(tester, 'APPLY');
+      expect(state.team1Jammer.isEmpty, isTrue);
+      expect(state.team1Jammer.timeRemaining, Duration.zero);
+    });
+  });
+
   testWidgets('released jammer card shows how long they sat after a swap', (
     tester,
   ) async {
