@@ -55,7 +55,9 @@ class RemotePenaltyEngine extends PenaltyEngine {
     r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.AlternateName\(operator\)$',
   );
   static final _reTeamColor = RegExp(
-    r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Color\((operator|penalty)\.(fg|bg|glow)\)$',
+    r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Color\('
+    '(${teamColorSources.join('|')})'
+    r'\.(fg|bg|glow)\)$',
   );
   static final _reSkaterNumber = RegExp(
     r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Skater\(([^)]+)\)\.RosterNumber$',
@@ -250,20 +252,12 @@ class RemotePenaltyEngine extends PenaltyEngine {
       // Team names and colors
       'ScoreBoard.CurrentGame.Team(1).Name',
       'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)',
-      'ScoreBoard.CurrentGame.Team(1).Color(operator.fg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(operator.glow)',
-      'ScoreBoard.CurrentGame.Team(1).Color(penalty.fg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(penalty.bg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(penalty.glow)',
       'ScoreBoard.CurrentGame.Team(2).Name',
       'ScoreBoard.CurrentGame.Team(2).AlternateName(operator)',
-      'ScoreBoard.CurrentGame.Team(2).Color(operator.fg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(operator.bg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(operator.glow)',
-      'ScoreBoard.CurrentGame.Team(2).Color(penalty.fg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(penalty.bg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(penalty.glow)',
+      for (final team in const [1, 2])
+        for (final source in teamColorSources)
+          for (final channel in const ['fg', 'bg', 'glow'])
+            'ScoreBoard.CurrentGame.Team($team).Color($source.$channel)',
       // Roster (mainline CRG path)
       'Game.Team(1).Skater',
       'Game.Team(2).Skater',

@@ -230,6 +230,17 @@ void main() {
       await engine.dispose();
     });
 
+    for (final source in ['plt', 'penalty', 'operator', 'scoreboard']) {
+      test('asks for and uses the $source colors', () async {
+        final (:engine, :channel, :state) = await setupEngine();
+        final key = 'ScoreBoard.CurrentGame.Team(2).Color($source.bg)';
+        expect(channel.sink.sent.toString(), contains(key));
+        await sendAndPump(channel, {key: '#0000FF'});
+        expect(state.jerseyColor(2).toARGB32(), 0xFF0000FF);
+        await engine.dispose();
+      });
+    }
+
     test('a color removed on the scoreboard is removed here', () async {
       final (:engine, :channel, :state) = await setupEngine();
       const key = 'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)';

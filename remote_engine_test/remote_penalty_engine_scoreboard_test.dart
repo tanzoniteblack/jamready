@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
 import 'package:jam_ready/services/remote_penalty_engine.dart';
+import 'package:jam_ready/styles/team_colors.dart';
 
 import 'utilities/remote_engine_test_helpers.dart';
 import 'utilities/scoreboard_operator_client.dart';
@@ -161,6 +162,37 @@ void main() {
     await waitForNames('Pepper', 'Box - Sugar');
     operatorClient.setValue('$team(1).AlternateName(operator)', null);
     await waitForNames('Box - Pepper', 'Box - Sugar');
+  });
+
+  test('team colors come from the best set the scoreboard has', () async {
+    // The colors CRG's own screens use, least preferred first.
+    const colors = {
+      'scoreboard.glow': 0xFF111111,
+      'scoreboard.bg': 0xFF222222,
+      'operator.bg': 0xFF333333,
+      'penalty.bg': 0xFF444444,
+      'plt.bg': 0xFF555555,
+    };
+    Future<void> waitForColor(int color, String label) =>
+        waitUntil(() => state.jerseyColor(1).toARGB32() == color, label: label);
+    void setColor(String id, String? color) => operatorClient.setValue(
+      'ScoreBoard.CurrentGame.Team(1).Color($id)',
+      color,
+    );
+
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    for (final MapEntry(key: id, value: color) in colors.entries) {
+      log('action: set $id');
+      setColor(id, '#${color.toRadixString(16).substring(2)}');
+      await waitForColor(color, '$id is used');
+    }
+
+    log('action: remove every color');
+    for (final id in colors.keys) {
+      setColor(id, null);
+    }
+    await waitForColor(neutralTeamColor.toARGB32(), 'no color is left');
   });
 
   test('the number list only holds the current game', () async {

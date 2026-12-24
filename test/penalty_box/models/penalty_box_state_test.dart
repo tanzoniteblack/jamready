@@ -1285,11 +1285,17 @@ void main() {
       expectJerseys(neutralTeamColor, neutralTeamColor);
     });
 
-    test('uses the penalty colors before the operator ones', () {
-      setColors(1, background: blue);
-      setColors(1, halo: red, source: 'penalty');
+    test('takes PLT, penalty, operator, then scoreboard colors', () {
+      setColors(1, background: black, source: 'scoreboard');
+      expect(state.jerseyColor(1), black);
+      setColors(1, halo: white);
+      expect(state.jerseyColor(1), white);
+      setColors(1, background: blue, source: 'penalty');
+      expect(state.jerseyColor(1), blue);
+      setColors(1, halo: red, source: 'plt');
       expect(state.jerseyColor(1), red);
-      setColors(1, text: black, source: 'penalty');
+      // Text alone doesn't count, so the next set is used.
+      setColors(1, text: black, source: 'plt');
       expect(state.jerseyColor(1), blue);
     });
 

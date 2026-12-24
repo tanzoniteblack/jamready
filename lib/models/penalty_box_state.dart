@@ -30,6 +30,10 @@ enum JammerBoxReason {
   inBox,
 }
 
+/// The scoreboard's color sets that can hold a team's jersey, best first: its
+/// PLT, penalty clock, operator and scoreboard display colors.
+const teamColorSources = ['plt', 'penalty', 'operator', 'scoreboard'];
+
 class TeamInfo {
   final int index;
 
@@ -43,12 +47,9 @@ class TeamInfo {
   /// The name to show: the short one where available.
   String get name => shortName.isNotEmpty ? shortName : fullName;
 
-  Color? _operatorFg;
-  Color? _operatorBg;
-  Color? _operatorGlow;
-  Color? _penaltyFg;
-  Color? _penaltyBg;
-  Color? _penaltyGlow;
+  /// Colors set on the scoreboard, by (source, channel): a source is one of
+  /// [teamColorSources], a channel is fg (text), bg or glow (halo).
+  final Map<(String, String), Color> _scoreboardColors = {};
   Color? _localColor;
   Color? _localFg;
   Color? _localBg;
@@ -67,18 +68,22 @@ class TeamInfo {
       ? Colors.white
       : Colors.black;
 
-  /// Foreground color: penalty > operator > local/default.
+  Color? _firstScoreboardColor(String channel) => teamColorSources
+      .map((source) => _scoreboardColors[(source, channel)])
+      .nonNulls
+      .firstOrNull;
+
+  /// Foreground color: scoreboard > local/default.
   Color get fgColor =>
-      _penaltyFg ?? _operatorFg ?? _localFg ?? _localColor ?? _default;
+      _firstScoreboardColor('fg') ?? _localFg ?? _localColor ?? _default;
 
-  /// Background color: penalty > operator > local/default.
+  /// Background color: scoreboard > local/default.
   Color get bgColor =>
-      _penaltyBg ?? _operatorBg ?? _localBg ?? _localColor ?? _default;
+      _firstScoreboardColor('bg') ?? _localBg ?? _localColor ?? _default;
 
-  /// Glow/accent color: penalty > operator > local/default.
+  /// Glow/accent color: scoreboard > local/default.
   Color get glowColor =>
-      _penaltyGlow ??
-      _operatorGlow ??
+      _firstScoreboardColor('glow') ??
       _localGlow ??
       _localFg ??
       _localColor ??
@@ -100,15 +105,16 @@ class TeamInfo {
   }
 
   /// The color the team wears: the one picked on this device, else the
-  /// scoreboard's background or halo, its penalty colors before its operator
-  /// ones. Its text color is left out: that is picked to be readable, not to
-  /// match the jersey.
+  /// background or halo of the first of the [teamColorSources] with either. Text
+  /// colors are left out: they are picked to be readable, not to match the
+  /// jersey.
   Color get jerseyColor =>
       _localFg ??
-      _penaltyBg ??
-      _penaltyGlow ??
-      _operatorBg ??
-      _operatorGlow ??
+      [
+        for (final source in teamColorSources)
+          for (final channel in const ['bg', 'glow'])
+            ?_scoreboardColors[(source, channel)],
+      ].firstOrNull ??
       _default;
 
   /// Whether a color picked on this device replaces the scoreboard's.
@@ -116,19 +122,10 @@ class TeamInfo {
 
   /// Sets a scoreboard color, or clears it when [color] is null.
   void setRemoteColor(String source, String channel, Color? color) {
-    switch ((source, channel)) {
-      case ('operator', 'fg'):
-        _operatorFg = color;
-      case ('operator', 'bg'):
-        _operatorBg = color;
-      case ('operator', 'glow'):
-        _operatorGlow = color;
-      case ('penalty', 'fg'):
-        _penaltyFg = color;
-      case ('penalty', 'bg'):
-        _penaltyBg = color;
-      case ('penalty', 'glow'):
-        _penaltyGlow = color;
+    if (color == null) {
+      _scoreboardColors.remove((source, channel));
+    } else {
+      _scoreboardColors[(source, channel)] = color;
     }
   }
 }
