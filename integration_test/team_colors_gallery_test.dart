@@ -158,8 +158,13 @@ final _scenes = <String, PenaltyBoxState Function()>{
   '12-salt-pepper-long-names': () => _busy(AppRole.solo, _salt, _pepper),
   '13-wrong-color-menu': () => _busy(AppRole.solo, _gold, _whiteTeam),
   '14-wrong-color-fixed': () =>
-      _busy(AppRole.solo, _gold, _whiteTeam)..switchJerseyColor(1),
+      _busy(AppRole.solo, _gold, _whiteTeam)
+        ..pickJerseyColor(1, Colors.amber.shade400),
+  '18-frost-picker': () =>
+      _state(AppRole.pbm, _frost, _coal)..pickJerseyColor(1, Colors.white),
   '15-pink-no-swap': () => _noSwap(_pink, _teal),
+  '16-no-colors-set': () => _busy(AppRole.solo, _team('Black'), _team('White')),
+  '17-one-color-set': () => _busy(AppRole.solo, _blackTeam, _team('White')),
 };
 
 void main() {
@@ -186,8 +191,12 @@ void main() {
         ),
       );
       await tester.pump(const Duration(seconds: 1));
-      if (name.endsWith('-menu')) {
-        await tester.tap(find.byType(TimerViewSwitcher));
+      for (final (suffix, target) in [
+        (RegExp(r'-(menu|picker)$'), find.byType(TimerViewSwitcher)),
+        (RegExp(r'-picker$'), find.text('Set on this device')),
+      ]) {
+        if (!suffix.hasMatch(name)) continue;
+        await tester.tap(target);
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
       }

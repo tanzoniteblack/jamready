@@ -140,6 +140,9 @@ class RemotePenaltyEngine extends PenaltyEngine {
       _state.clearTimersForNewGame();
       _state.clearRemoteRosters();
       _state.clearTypedNumbers();
+      for (final team in const [1, 2]) {
+        _state.pickJerseyColor(team, null);
+      }
       _state.history.startGame(gameId);
       return;
     }

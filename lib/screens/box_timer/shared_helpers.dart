@@ -189,7 +189,7 @@ Widget buildTeamHeader(String name, Color jersey, {bool alignRight = false}) {
 /// BoxDecoration for a color swatch circle.
 /// [glowColor] overrides the auto-computed shadow (used when CRG provides an explicit glow).
 /// Black gets a persistent white glow so it's visible on the dark background.
-/// White gets a subtle grey border. Others glow with their own color when selected.
+/// White and dark colors get a subtle grey border. Others glow with their own color when selected.
 BoxDecoration colorSwatchDecoration(
   Color color, {
   bool selected = false,
@@ -197,11 +197,12 @@ BoxDecoration colorSwatchDecoration(
 }) {
   final isBlack = color == Colors.black;
   final isWhite = color == Colors.white;
+  final isDark = contrastRatio(color, clockPlateColor) < 3;
 
   final border = Border.all(
     color: selected
         ? Colors.white
-        : (isBlack || isWhite)
+        : (isDark || isWhite)
         ? Colors.white38
         : Colors.transparent,
     width: selected ? 3 : 1.5,

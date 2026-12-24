@@ -29,13 +29,4 @@ void main() {
       }
     }
   });
-
-  test('looksAlike only matches colors that are nearly the same', () {
-    expect(looksAlike(black, const Color(0xFF1A1A1A)), isTrue);
-    expect(looksAlike(black, const Color(0xFF0A1F44)), isFalse);
-    expect(
-      looksAlike(const Color(0xFFD32F2F), const Color(0xFF2E9E4F)),
-      isFalse,
-    );
-  });
 }

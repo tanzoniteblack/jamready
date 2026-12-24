@@ -234,7 +234,7 @@ void main() {
       final (:engine, :channel, :state) = await setupEngine();
       const key = 'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)';
       await sendAndPump(channel, {
-        'ScoreBoard.CurrentGame.Team(1).Color(operator.fg)': '#FF0000',
+        'ScoreBoard.CurrentGame.Team(1).Color(operator.glow)': '#FF0000',
         key: '#0000FF',
       });
       expect(state.jerseyColor(1).toARGB32(), 0xFF0000FF);
@@ -587,11 +587,15 @@ void main() {
         );
         await engine.connect('http://localhost:8000');
         await sendAndPump(channels[0], game('game-one', {'a': '10'}));
-        state.setSkaterNumber(state.team1Blocker1, '77');
+        state
+          ..setSkaterNumber(state.team1Blocker1, '77')
+          ..pickJerseyColor(1, const Color(0xFFFF0000));
 
         await engine.reconnect();
         await sendAndPump(channels[1], game(nextGame, {'b': '10'}));
         expect(state.knownNumbers(1), expected);
+        // A team color picked here also belongs to one game.
+        expect(state.team1.overridesScoreboardColor, nextGame == 'game-one');
         await engine.dispose();
       });
 

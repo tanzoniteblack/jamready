@@ -6,6 +6,10 @@ import 'package:flutter/painting.dart';
 /// color the team wears.
 const clockPlateColor = Color(0xFF0B0D0F);
 
+/// For teams the scoreboard gives no color. Guessing one could contradict the
+/// team's name, such as white for a team called "Black".
+const neutralTeamColor = Color(0xFF4B5563);
+
 /// WCAG contrast ratio, from 1 (same brightness) to 21 (black on white).
 double contrastRatio(Color first, Color second) {
   final a = first.computeLuminance();
@@ -26,13 +30,3 @@ Color inkOn(Color fill) =>
 Color outlineFor(Color fill) => const Color(
   0xFFFFFFFF,
 ).withValues(alpha: contrastRatio(fill, clockPlateColor) < 3 ? 0.7 : 0.25);
-
-/// Whether two team colors are too close to tell the teams apart.
-bool looksAlike(Color first, Color second) {
-  final (r, g, b) = (
-    first.r - second.r,
-    first.g - second.g,
-    first.b - second.b,
-  );
-  return math.sqrt(r * r + g * g + b * b) < 0.24;
-}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
+import 'package:jam_ready/screens/box_timer/team_color_picker.dart';
 import 'package:jam_ready/screens/box_timer/timer_view_switcher.dart';
 
 void main() {
@@ -99,46 +100,55 @@ void main() {
     expect(picked, isEmpty);
   });
 
-  group('team colors', () {
-    const red = Color(0xFFE53935);
-
-    Future<PenaltyBoxState> openMenu(
-      WidgetTester tester, {
-      Color? background,
-    }) async {
-      final state = PenaltyBoxState(role: AppRole.solo)
-        ..updateTeamColor(1, 'operator', 'fg', red)
-        ..updateTeamColor(1, 'operator', 'bg', background);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimerViewSwitcher(state: state, onSelected: (_) {}),
-          ),
+  testWidgets('a team color can be picked here and put back', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 850)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = PenaltyBoxState(role: AppRole.solo)
+      ..setConnectionStatus(ConnectionStatus.connected)
+      ..updateTeamColor(1, 'operator', 'bg', Colors.black);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TimerViewSwitcher(state: state, onSelected: (_) {}),
         ),
-      );
-      await tester.tap(find.byType(TimerViewSwitcher));
+      ),
+    );
+    await tester.tap(find.byType(TimerViewSwitcher));
+    await tester.pumpAndSettle();
+
+    Future<void> openPicker() async {
+      final team = find.widgetWithText(ListTile, 'Salt');
+      await tester.ensureVisible(team);
       await tester.pumpAndSettle();
-      return state;
+      // Beside the pencil, at the very edge of the menu.
+      final menu = tester.getRect(find.byType(BottomSheet));
+      await tester.tapAt(Offset(menu.right - 4, tester.getCenter(team).dy));
+      await tester.pumpAndSettle();
+      expect(find.byType(TeamColorPickerDialog), findsOneWidget);
     }
 
-    testWidgets('a team with two colors can switch between them', (
-      tester,
-    ) async {
-      final state = await openMenu(tester, background: Colors.black);
-      expect(state.jerseyColor(1), Colors.black);
+    final white = find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration! as BoxDecoration).shape == BoxShape.circle &&
+          (w.decoration! as BoxDecoration).color == Colors.white,
+    );
+    final useScoreboard = find.text('Use scoreboard color');
 
-      // Only team 1 has a second color to switch to.
-      final button = find.text('Switch color');
-      expect(button, findsOneWidget);
-      await tester.ensureVisible(button);
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(state.jerseyColor(1), red);
-    });
+    await openPicker();
+    expect(useScoreboard, findsNothing);
+    await tester.tap(white);
+    await tester.pumpAndSettle();
+    expect(state.jerseyColor(1), Colors.white);
+    expect(find.text('Set on this device'), findsOneWidget);
 
-    testWidgets('are left out when there is nothing to switch', (tester) async {
-      await openMenu(tester);
-      expect(find.text('TEAM COLORS'), findsNothing);
-    });
+    await openPicker();
+    await tester.tap(useScoreboard);
+    await tester.pumpAndSettle();
+    expect(state.jerseyColor(1), Colors.black);
+    expect(find.text('Set on this device'), findsNothing);
   });
 }

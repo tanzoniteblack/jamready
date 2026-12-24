@@ -4,6 +4,11 @@ import '../../models/penalty_box_state.dart';
 import '../../models/skater_seat.dart';
 import '../../styles/team_colors.dart';
 import '../../styles/text_styles.dart';
+import 'team_color_picker.dart';
+
+/// Side margin of the menu. The rows include it, so a tap beside their text or
+/// icon still counts.
+const _menuMargin = EdgeInsets.symmetric(horizontal: 20);
 
 /// A compact, always-visible control for changing the active timer view.
 class TimerViewSwitcher extends StatelessWidget {
@@ -77,12 +82,15 @@ class TimerViewSwitcher extends StatelessWidget {
           ),
           child: SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              padding: const EdgeInsets.only(bottom: 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('TIMER VIEW', style: AppTextStyles.clockLabel),
+                  Padding(
+                    padding: _menuMargin,
+                    child: Text('TIMER VIEW', style: AppTextStyles.clockLabel),
+                  ),
                   const SizedBox(height: 8),
                   for (final role in orderedTimerViews(state))
                     _TimerViewOption(
@@ -91,9 +99,7 @@ class TimerViewSwitcher extends StatelessWidget {
                       selected: role == state.role,
                       onTap: () => Navigator.of(sheetContext).pop(role),
                     ),
-                  if (state.team1.hasJerseyChoice ||
-                      state.team2.hasJerseyChoice)
-                    _JerseyColors(state: state),
+                  _JerseyColors(state: state),
                 ],
               ),
             ),
@@ -167,18 +173,31 @@ AppRole _fullViewFor(AppRole role) => switch (role) {
   _ => throw ArgumentError.value(role, 'role', 'Expected a blockers-only view'),
 };
 
-/// Shows the color each team's cards use, with a button to switch a team to
-/// its other scoreboard color when the wrong one was picked.
+/// The color each team's cards use. Tapping one picks another for this device.
 class _JerseyColors extends StatelessWidget {
   final PenaltyBoxState state;
 
   const _JerseyColors({required this.state});
 
-  Widget _row(PenaltyBoxState state, int teamIndex) {
+  Future<void> _pickColor(BuildContext context, int teamIndex) async {
+    final color = await showDialog<Color>(
+      context: context,
+      builder: (_) => TeamColorPickerDialog(
+        currentColor: state.jerseyColor(teamIndex),
+        onUseScoreboardColor: state.teamInfo(teamIndex).overridesScoreboardColor
+            ? () => state.pickJerseyColor(teamIndex, null)
+            : null,
+      ),
+    );
+    if (color != null) state.pickJerseyColor(teamIndex, color);
+  }
+
+  Widget _row(BuildContext context, int teamIndex) {
     final team = state.teamInfo(teamIndex);
     final jersey = state.jerseyColor(teamIndex);
     return ListTile(
-      contentPadding: EdgeInsets.zero,
+      contentPadding: _menuMargin,
+      onTap: () => _pickColor(context, teamIndex),
       leading: Container(
         width: 36,
         height: 28,
@@ -190,26 +209,26 @@ class _JerseyColors extends StatelessWidget {
       ),
       title: Text(team.name),
       textColor: Colors.white,
-      trailing: team.hasJerseyChoice
-          ? TextButton.icon(
-              onPressed: () => state.switchJerseyColor(teamIndex),
-              icon: const Icon(Icons.swap_horiz),
-              label: const Text('Switch color'),
-            )
+      subtitle: team.overridesScoreboardColor
+          ? const Text('Set on this device')
           : null,
+      trailing: const Icon(Icons.edit, size: 18, color: Colors.white70),
     );
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: state,
-    builder: (_, _) => Column(
+    builder: (context, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Divider(color: Colors.white24),
+        const Divider(color: Colors.white24, indent: 20, endIndent: 20),
         const SizedBox(height: 8),
-        Text('TEAM COLORS', style: AppTextStyles.clockLabel),
-        for (final teamIndex in [1, 2]) _row(state, teamIndex),
+        Padding(
+          padding: _menuMargin,
+          child: Text('TEAM COLORS', style: AppTextStyles.clockLabel),
+        ),
+        for (final teamIndex in [1, 2]) _row(context, teamIndex),
       ],
     ),
   );
@@ -232,9 +251,10 @@ class _TimerViewOption extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        if (role == AppRole.pbm) const Divider(color: Colors.white24),
+        if (role == AppRole.pbm)
+          const Divider(color: Colors.white24, indent: 20, endIndent: 20),
         ListTile(
-          contentPadding: EdgeInsets.zero,
+          contentPadding: _menuMargin,
           onTap: onTap,
           // The same eye as the switcher marks the view already showing;
           // the others keep the space so the names line up.

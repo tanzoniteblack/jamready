@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
+import 'package:jam_ready/styles/team_colors.dart';
 
 import '../test_helpers.dart';
 
@@ -1228,10 +1229,12 @@ void main() {
       int team, {
       Color? text,
       Color? background,
+      Color? halo,
       String source = 'operator',
     }) {
       state.updateTeamColor(team, source, 'fg', text);
       state.updateTeamColor(team, source, 'bg', background);
+      state.updateTeamColor(team, source, 'glow', halo);
     }
 
     void expectJerseys(Color team1, Color team2) {
@@ -1239,49 +1242,69 @@ void main() {
       expect(state.jerseyColor(2), team2);
     }
 
-    test('defaults to white and black', () => expectJerseys(white, black));
+    test('defaults to white and black offline', () {
+      expectJerseys(white, black);
+    });
 
-    test('uses the background when both colors are set', () {
-      setColors(1, text: white, background: red);
-      setColors(2, text: white, background: blue);
+    test('teams without scoreboard colors look the same', () {
+      state
+        ..setConnectionStatus(ConnectionStatus.connected)
+        ..updateTeam(1, name: 'Black')
+        ..updateTeam(2, name: 'White');
+      expectJerseys(neutralTeamColor, neutralTeamColor);
+
+      state.setConnectionStatus(ConnectionStatus.disconnected);
+      expectJerseys(neutralTeamColor, neutralTeamColor);
+    });
+
+    test('a team without a scoreboard color stays neutral', () {
+      state.setConnectionStatus(ConnectionStatus.connected);
+      setColors(1, background: black);
+      expectJerseys(black, neutralTeamColor);
+    });
+
+    test('box history uses the same colors as the cards', () {
+      state.setConnectionStatus(ConnectionStatus.connected);
+      setColors(1, background: white);
+      setColors(2, halo: black);
+      final teams = state.history.describeTeams!();
+      expect(teams[1]!.color, white.toARGB32());
+      expect(teams[2]!.color, black.toARGB32());
+    });
+
+    test('uses the background, then the halo', () {
+      setColors(1, text: white, background: red, halo: black);
+      setColors(2, text: white, halo: blue);
       expectJerseys(red, blue);
     });
 
-    test('uses the text when only that is set, whichever team it is', () {
-      setColors(1, text: black);
-      setColors(2, text: white);
-      expectJerseys(black, white);
-      expect(state.team1.hasJerseyChoice, isFalse);
+    test('never uses the text', () {
+      state.setConnectionStatus(ConnectionStatus.connected);
+      setColors(1, text: red);
+      setColors(2, text: blue, source: 'penalty');
+      expectJerseys(neutralTeamColor, neutralTeamColor);
     });
 
-    test('uses the text of both teams when their backgrounds match', () {
-      setColors(1, text: red, background: black);
-      setColors(2, text: blue, background: black);
-      expectJerseys(red, blue);
-    });
-
-    test('keeps matching backgrounds when the text matches too', () {
-      setColors(1, text: white, background: red);
-      setColors(2, text: white, background: red);
-      expectJerseys(red, red);
-    });
-
-    test('never mixes penalty and operator colors', () {
-      setColors(1, text: white, background: blue);
-      setColors(1, text: red, source: 'penalty');
+    test('uses the penalty colors before the operator ones', () {
+      setColors(1, background: blue);
+      setColors(1, halo: red, source: 'penalty');
       expect(state.jerseyColor(1), red);
-      setColors(1, source: 'penalty');
+      setColors(1, text: black, source: 'penalty');
       expect(state.jerseyColor(1), blue);
     });
 
-    test('switchJerseyColor() flips one team and back', () {
-      setColors(1, text: red, background: black);
-      setColors(2, text: black, background: white);
-      expectJerseys(black, white);
-      state.switchJerseyColor(1);
-      expectJerseys(red, white);
-      state.switchJerseyColor(1);
-      expectJerseys(black, white);
+    test('a color picked here replaces the scoreboard one until cleared', () {
+      state.setConnectionStatus(ConnectionStatus.connected);
+      setColors(1, background: black);
+      setColors(2, background: white, source: 'penalty');
+      state.pickJerseyColor(1, red);
+      state.pickJerseyColor(2, blue);
+      expectJerseys(red, blue);
+
+      setColors(1, background: blue);
+      expect(state.jerseyColor(1), red);
+      state.pickJerseyColor(1, null);
+      expectJerseys(blue, blue);
     });
 
     test('uses the jersey color picked in the app, not its background', () {

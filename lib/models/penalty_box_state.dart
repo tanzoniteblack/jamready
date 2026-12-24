@@ -54,11 +54,18 @@ class TeamInfo {
   Color? _localBg;
   Color? _localGlow;
 
-  TeamInfo({required this.index, String name = '', Color? color})
-    : fullName = name,
-      _localColor = color;
+  /// Whether this team comes from a scoreboard rather than being set up here.
+  bool _fromScoreboard = false;
 
-  Color get _default => index == 1 ? Colors.white : Colors.black;
+  TeamInfo({required this.index, String name = ''}) : fullName = name;
+
+  /// White and black suit the default names, Salt and Pepper. A scoreboard's
+  /// teams can be called anything, so without a color both look the same.
+  Color get _default => _fromScoreboard
+      ? neutralTeamColor
+      : index == 1
+      ? Colors.white
+      : Colors.black;
 
   /// Foreground color: penalty > operator > local/default.
   Color get fgColor =>
@@ -92,26 +99,20 @@ class TeamInfo {
     if (glow != null) _localGlow = glow;
   }
 
-  /// The scoreboard's text and background color for this team, both from the
-  /// same set: a penalty text color says nothing about an operator background.
-  ({Color? text, Color? background}) get _scoreboardColors =>
-      _penaltyFg != null || _penaltyBg != null
-      ? (text: _penaltyFg, background: _penaltyBg)
-      : (text: _operatorFg, background: _operatorBg);
+  /// The color the team wears: the one picked on this device, else the
+  /// scoreboard's background or halo, its penalty colors before its operator
+  /// ones. Its text color is left out: that is picked to be readable, not to
+  /// match the jersey.
+  Color get jerseyColor =>
+      _localFg ??
+      _penaltyBg ??
+      _penaltyGlow ??
+      _operatorBg ??
+      _operatorGlow ??
+      _default;
 
-  /// Whether the scoreboard has two colors that could each be the jersey.
-  bool get hasJerseyChoice =>
-      _scoreboardColors.text != null && _scoreboardColors.background != null;
-
-  /// The color the team wears. The scoreboard doesn't say which of its colors
-  /// that is, so [preferText] picks between them when both are set.
-  Color jerseyColor({required bool preferText}) {
-    final (:text, :background) = _scoreboardColors;
-    return (preferText ? text ?? background : background ?? text) ??
-        _localFg ??
-        _localColor ??
-        _default;
-  }
+  /// Whether a color picked on this device replaces the scoreboard's.
+  bool get overridesScoreboardColor => _fromScoreboard && _localFg != null;
 
   /// Sets a scoreboard color, or clears it when [color] is null.
   void setRemoteColor(String source, String channel, Color? color) {
@@ -152,7 +153,7 @@ class PenaltyBoxState extends ChangeNotifier {
       for (final t in [team1, team2])
         t.index: (
           name: t.name,
-          color: t.bgColor.toARGB32(),
+          color: jerseyColor(t.index).toARGB32(),
           glow: t.glowColor.toARGB32(),
         ),
     },
@@ -183,12 +184,8 @@ class PenaltyBoxState extends ChangeNotifier {
   bool teamNamesFromRemote = false;
 
   // Team info loaded from CRG (defaults to Salt/Pepper for local/offline use)
-  final TeamInfo team1 = TeamInfo(index: 1, name: 'Salt', color: Colors.white);
-  final TeamInfo team2 = TeamInfo(
-    index: 2,
-    name: 'Pepper',
-    color: Colors.black,
-  );
+  final TeamInfo team1 = TeamInfo(index: 1, name: 'Salt');
+  final TeamInfo team2 = TeamInfo(index: 2, name: 'Pepper');
 
   // Roster from CRG: skaterNumber -> skaterId (uuid)
   final Map<String, String> _rosterTeam1 = {};
@@ -356,7 +353,12 @@ class PenaltyBoxState extends ChangeNotifier {
   void setConnectionStatus(ConnectionStatus status, {String? message}) {
     connectionStatus = status;
     connectionMessage = message ?? status.name;
-    if (status != ConnectionStatus.connected) periodClock = null;
+    if (status == ConnectionStatus.connected) {
+      // Kept through a dropped connection, so the cards don't change color.
+      team1._fromScoreboard = team2._fromScoreboard = true;
+    } else {
+      periodClock = null;
+    }
     notifyListeners();
   }
 
@@ -384,24 +386,17 @@ class PenaltyBoxState extends ChangeNotifier {
   void setTeamColor(int teamIdx, Color color) =>
       updateTeam(teamIdx, color: color);
 
-  // Teams whose jersey color the user has switched to the other candidate.
-  final Set<int> _jerseySwitched = {};
-
-  /// Teams entered as colored text on the same background can only be told
-  /// apart by the text.
-  bool get _jerseysAreText {
-    final (a, b) = (team1._scoreboardColors, team2._scoreboardColors);
-    return switch ((a.background, b.background, a.text, b.text)) {
-      (final bg1?, final bg2?, final text1?, final text2?) =>
-        looksAlike(bg1, bg2) && !looksAlike(text1, text2),
-      _ => false,
-    };
-  }
-
   /// The color a team wears, for telling the teams apart at a glance.
-  Color jerseyColor(int teamIdx) => teamInfo(teamIdx).jerseyColor(
-    preferText: _jerseysAreText != _jerseySwitched.contains(teamIdx),
-  );
+  Color jerseyColor(int teamIdx) => teamInfo(teamIdx).jerseyColor;
+
+  /// Sets a team's color on this device only, over any the scoreboard has.
+  /// Null goes back to the scoreboard's.
+  void pickJerseyColor(int teamIdx, Color? color) {
+    teamInfo(teamIdx)
+      .._localFg = color
+      .._localGlow = color;
+    notifyListeners();
+  }
 
   /// A team's name without the words both names start with, for tight spaces:
   /// "G2 - Salt" and "G2 - Pepper" are "Salt" and "Pepper".
@@ -414,13 +409,6 @@ class PenaltyBoxState extends ChangeNotifier {
       shared++;
     }
     return words.skip(shared).join(' ');
-  }
-
-  /// Switches a team between its scoreboard text and background color, for
-  /// when the app took the wrong one for the jersey.
-  void switchJerseyColor(int teamIdx) {
-    if (!_jerseySwitched.remove(teamIdx)) _jerseySwitched.add(teamIdx);
-    notifyListeners();
   }
 
   void updateTeamColor(

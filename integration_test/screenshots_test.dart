@@ -236,7 +236,7 @@ BoxHistoryGame _sampleHistoryGame(PenaltyBoxState state) {
       for (final t in [state.team1, state.team2])
         t.index: (
           name: t.name,
-          color: t.bgColor.toARGB32(),
+          color: state.jerseyColor(t.index).toARGB32(),
           glow: t.glowColor.toARGB32(),
         ),
     },
