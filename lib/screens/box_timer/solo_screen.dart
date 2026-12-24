@@ -145,7 +145,6 @@ class _SoloTeamColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final jammer = state.jammerSeat(teamIndex);
     final blockers = state.blockerSeats(teamIndex);
-    final teamInfo = state.teamInfo(teamIndex);
 
     // Penalty buttons sit on the inside edge, next to the other team.
     final penaltyOnLeft = !onLeft;
@@ -161,7 +160,7 @@ class _SoloTeamColumn extends StatelessWidget {
             child: SeatCard(seat: jammer, penaltyOnLeft: penaltyOnLeft),
           ),
           SizedBox(height: rowGap),
-          _buildSharedDivider(teamInfo.glowColor),
+          _buildSharedDivider(state.jerseyColor(teamIndex)),
           SizedBox(height: rowGap),
           Expanded(
             child: Row(
@@ -191,7 +190,7 @@ class _SoloTeamColumn extends StatelessWidget {
             child: SeatCard(seat: jammer, penaltyOnLeft: penaltyOnLeft),
           ),
           SizedBox(height: rowGap),
-          _buildSharedDivider(teamInfo.glowColor),
+          _buildSharedDivider(state.jerseyColor(teamIndex)),
           SizedBox(height: rowGap),
           Expanded(
             child: SeatCard(seat: blockers[0], penaltyOnLeft: penaltyOnLeft),

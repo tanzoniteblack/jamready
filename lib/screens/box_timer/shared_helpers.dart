@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/penalty_box_state.dart';
 import '../../models/skater_seat.dart';
+import '../../styles/team_colors.dart';
 import '../../styles/text_styles.dart';
 import '../../widgets/seat_card.dart';
 import '../penalty_box_procedure_helper_screen.dart';
@@ -137,20 +138,10 @@ Color _contrastSafeTimerAccent(Color color) {
   const surface = Color(0xFF0E1012);
   var accent = color;
   for (var step = 1; step <= 10; step++) {
-    if (_contrastRatio(accent, surface) >= 3) return accent;
+    if (contrastRatio(accent, surface) >= 3) return accent;
     accent = Color.lerp(color, Colors.white, step / 10)!;
   }
   return Colors.white;
-}
-
-double _contrastRatio(Color first, Color second) {
-  final lighter = first.computeLuminance() > second.computeLuminance()
-      ? first.computeLuminance()
-      : second.computeLuminance();
-  final darker = first.computeLuminance() > second.computeLuminance()
-      ? second.computeLuminance()
-      : first.computeLuminance();
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 /// Computes the dynamic accent color based on seat states.
@@ -168,58 +159,29 @@ Color? computeAccentFromSeats(
   return null;
 }
 
-/// Builds a team header with color swatch and name.
-/// [fgColor] is the text color, [bgColor] is the swatch fill, [glowColor] the glow/shadow.
+/// A team's name on its [jersey] color, matching its seat cards.
 /// [alignRight] mirrors the header so it hugs the right edge.
-Widget buildTeamHeader(
-  String name,
-  Color fgColor,
-  Color bgColor,
-  Color glowColor, {
-  bool alignRight = false,
-}) {
-  final darkText = fgColor.computeLuminance() < 0.22;
-  final shadow = Shadow(color: glowColor.withValues(alpha: 0.8), blurRadius: 8);
-  return SizedBox(
+Widget buildTeamHeader(String name, Color jersey, {bool alignRight = false}) {
+  return Container(
     height: 28,
-    child: Row(
-      textDirection: alignRight ? TextDirection.rtl : TextDirection.ltr,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: colorSwatchDecoration(bgColor, glowColor: glowColor),
+    alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: jersey,
+        border: Border.all(color: outlineFor(jersey), width: 1.5),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        name,
+        style: AppTextStyles.clockLabel.copyWith(
+          color: inkOn(jersey),
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.6,
         ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Align(
-            alignment: alignRight
-                ? Alignment.centerRight
-                : Alignment.centerLeft,
-            child: Container(
-              padding: darkText
-                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
-                  : EdgeInsets.zero,
-              decoration: BoxDecoration(
-                color: darkText
-                    ? Colors.white.withValues(alpha: 0.88)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                name,
-                style: AppTextStyles.clockLabel.copyWith(
-                  color: fgColor,
-                  fontSize: 13,
-                  letterSpacing: 1.2,
-                  shadows: darkText ? [] : [shadow],
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ),
-      ],
+        overflow: TextOverflow.ellipsis,
+      ),
     ),
   );
 }

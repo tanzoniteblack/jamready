@@ -229,6 +229,20 @@ void main() {
       expect(state.lookupSkaterId(2, '10'), 'uuid-a');
       await engine.dispose();
     });
+
+    test('a color removed on the scoreboard is removed here', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      const key = 'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)';
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.Team(1).Color(operator.fg)': '#FF0000',
+        key: '#0000FF',
+      });
+      expect(state.jerseyColor(1).toARGB32(), 0xFF0000FF);
+
+      await sendAndPump(channel, {key: null});
+      expect(state.jerseyColor(1).toARGB32(), 0xFFFF0000);
+      await engine.dispose();
+    });
   });
 
   group('jammer role', () {

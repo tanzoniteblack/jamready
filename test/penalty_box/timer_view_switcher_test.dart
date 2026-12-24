@@ -98,4 +98,47 @@ void main() {
     expect(find.byType(ListTile), findsNothing);
     expect(picked, isEmpty);
   });
+
+  group('team colors', () {
+    const red = Color(0xFFE53935);
+
+    Future<PenaltyBoxState> openMenu(
+      WidgetTester tester, {
+      Color? background,
+    }) async {
+      final state = PenaltyBoxState(role: AppRole.solo)
+        ..updateTeamColor(1, 'operator', 'fg', red)
+        ..updateTeamColor(1, 'operator', 'bg', background);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TimerViewSwitcher(state: state, onSelected: (_) {}),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TimerViewSwitcher));
+      await tester.pumpAndSettle();
+      return state;
+    }
+
+    testWidgets('a team with two colors can switch between them', (
+      tester,
+    ) async {
+      final state = await openMenu(tester, background: Colors.black);
+      expect(state.jerseyColor(1), Colors.black);
+
+      // Only team 1 has a second color to switch to.
+      final button = find.text('Switch color');
+      expect(button, findsOneWidget);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(state.jerseyColor(1), red);
+    });
+
+    testWidgets('are left out when there is nothing to switch', (tester) async {
+      await openMenu(tester);
+      expect(find.text('TEAM COLORS'), findsNothing);
+    });
+  });
 }

@@ -457,4 +457,49 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(chip('43').border, Border.all(color: Colors.white24));
   });
+
+  testWidgets('shows the team color and a readable team name', (tester) async {
+    const yellow = Color(0xFFFFEB3B);
+    // The operator's white on yellow would be unreadable.
+    final state = makeState()
+      ..updateTeam(1, name: 'G3 - Yellow')
+      ..updateTeam(2, name: 'G3 - Coal')
+      ..updateTeamColor(1, 'operator', 'fg', Colors.white)
+      ..updateTeamColor(1, 'operator', 'bg', yellow);
+    await tester.pumpWidget(_jammerCard(state, 1));
+
+    final card = tester.widget<AnimatedContainer>(
+      find.byType(AnimatedContainer).first,
+    );
+    expect((card.decoration! as BoxDecoration).color, yellow);
+    expect(tester.widget<Text>(find.text('Yellow')).style!.color, Colors.black);
+  });
+
+  for (final size in const [Size(140, 90), Size(150, 112), Size(186, 146)]) {
+    testWidgets('a full card fits in ${size.width}x${size.height}', (
+      tester,
+    ) async {
+      final state = _bothSittingState()
+        ..updateTeam(1, name: 'A Very Long Team Name That Keeps Going');
+      state.addPenaltyToSeat(state.team1Jammer);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            home: Center(
+              child: SizedBox.fromSize(
+                size: size,
+                child: Material(
+                  child: SeatCard(seat: state.team1Jammer, penaltyOnLeft: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // An overflow would be reported as an exception.
+      expect(tester.takeException(), isNull);
+      expect(find.text('−30'), findsOneWidget);
+    });
+  }
 }

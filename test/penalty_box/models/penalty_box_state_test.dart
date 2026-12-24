@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
@@ -1213,6 +1215,105 @@ void main() {
       state.onJamStart();
       expectTimeRemaining(state.team1Jammer, secs(18));
       expectTimeRemaining(blocker, secs(30));
+    });
+  });
+
+  group('jerseyColor()', () {
+    const white = Color(0xFFFFFFFF);
+    const black = Color(0xFF000000);
+    const red = Color(0xFFE53935);
+    const blue = Color(0xFF2979FF);
+
+    void setColors(
+      int team, {
+      Color? text,
+      Color? background,
+      String source = 'operator',
+    }) {
+      state.updateTeamColor(team, source, 'fg', text);
+      state.updateTeamColor(team, source, 'bg', background);
+    }
+
+    void expectJerseys(Color team1, Color team2) {
+      expect(state.jerseyColor(1), team1);
+      expect(state.jerseyColor(2), team2);
+    }
+
+    test('defaults to white and black', () => expectJerseys(white, black));
+
+    test('uses the background when both colors are set', () {
+      setColors(1, text: white, background: red);
+      setColors(2, text: white, background: blue);
+      expectJerseys(red, blue);
+    });
+
+    test('uses the text when only that is set, whichever team it is', () {
+      setColors(1, text: black);
+      setColors(2, text: white);
+      expectJerseys(black, white);
+      expect(state.team1.hasJerseyChoice, isFalse);
+    });
+
+    test('uses the text of both teams when their backgrounds match', () {
+      setColors(1, text: red, background: black);
+      setColors(2, text: blue, background: black);
+      expectJerseys(red, blue);
+    });
+
+    test('keeps matching backgrounds when the text matches too', () {
+      setColors(1, text: white, background: red);
+      setColors(2, text: white, background: red);
+      expectJerseys(red, red);
+    });
+
+    test('never mixes penalty and operator colors', () {
+      setColors(1, text: white, background: blue);
+      setColors(1, text: red, source: 'penalty');
+      expect(state.jerseyColor(1), red);
+      setColors(1, source: 'penalty');
+      expect(state.jerseyColor(1), blue);
+    });
+
+    test('switchJerseyColor() flips one team and back', () {
+      setColors(1, text: red, background: black);
+      setColors(2, text: black, background: white);
+      expectJerseys(black, white);
+      state.switchJerseyColor(1);
+      expectJerseys(red, white);
+      state.switchJerseyColor(1);
+      expectJerseys(black, white);
+    });
+
+    test('uses the jersey color picked in the app, not its background', () {
+      state.updateTeam(1, bgColor: blue);
+      expect(state.jerseyColor(1), white);
+      state.updateTeam(1, fgColor: red);
+      expect(state.jerseyColor(1), red);
+    });
+  });
+
+  group('distinctName()', () {
+    (String, String) distinct(String name1, String name2) {
+      final state = makeState()
+        ..updateTeam(1, name: name1)
+        ..updateTeam(2, name: name2);
+      return (state.distinctName(1), state.distinctName(2));
+    }
+
+    test('drops the words both names start with', () {
+      expect(distinct('G2 - Tootsies - Salt', 'G2 - Tootsies - Pepper'), (
+        'Salt',
+        'Pepper',
+      ));
+    });
+
+    test('keeps names that share nothing at the start', () {
+      expect(distinct('River City', 'Lake City'), ('River City', 'Lake City'));
+    });
+
+    test('never leaves a name empty', () {
+      expect(distinct('Salt', 'Salt'), ('Salt', 'Salt'));
+      expect(distinct('River City', 'River City B'), ('City', 'City B'));
     });
   });
 }

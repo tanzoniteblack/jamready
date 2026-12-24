@@ -376,13 +376,13 @@ class RemotePenaltyEngine extends PenaltyEngine {
 
       final teamColorMatch = _reTeamColor.firstMatch(key);
       if (teamColorMatch != null) {
-        final color = _parseColor(value?.toString());
-        if (color != null) {
-          final t = int.parse(teamColorMatch.group(1)!);
-          final source = teamColorMatch.group(2)!;
-          final channel = teamColorMatch.group(3)!;
-          (delta.teamColors[t] ??= {})[(source, channel)] = color;
-        }
+        final t = int.parse(teamColorMatch.group(1)!);
+        final source = teamColorMatch.group(2)!;
+        final channel = teamColorMatch.group(3)!;
+        // CRG sends null when the color is removed.
+        (delta.teamColors[t] ??= {})[(source, channel)] = _parseColor(
+          value?.toString(),
+        );
         continue;
       }
 
@@ -669,7 +669,7 @@ class _WsDelta {
   final Map<int, String> teamNames = {};
   final Map<int, String> teamShortNames = {}; // empty if removed
   // team -> {(source, channel): color}, e.g. {1: {('operator','fg'): Color(...)}}
-  final Map<int, Map<(String, String), Color>> teamColors = {};
+  final Map<int, Map<(String, String), Color?>> teamColors = {};
   final Map<int, Map<String, String>> rosterNumbers =
       {}; // team -> {uuid: number (empty if removed)}
   final List<(int team, String uuid, String role)> skaterRoles = [];

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../styles/team_colors.dart';
 import 'box_history.dart';
 import 'box_trip.dart';
 import 'skater_seat.dart';
@@ -91,7 +92,29 @@ class TeamInfo {
     if (glow != null) _localGlow = glow;
   }
 
-  void setRemoteColor(String source, String channel, Color color) {
+  /// The scoreboard's text and background color for this team, both from the
+  /// same set: a penalty text color says nothing about an operator background.
+  ({Color? text, Color? background}) get _scoreboardColors =>
+      _penaltyFg != null || _penaltyBg != null
+      ? (text: _penaltyFg, background: _penaltyBg)
+      : (text: _operatorFg, background: _operatorBg);
+
+  /// Whether the scoreboard has two colors that could each be the jersey.
+  bool get hasJerseyChoice =>
+      _scoreboardColors.text != null && _scoreboardColors.background != null;
+
+  /// The color the team wears. The scoreboard doesn't say which of its colors
+  /// that is, so [preferText] picks between them when both are set.
+  Color jerseyColor({required bool preferText}) {
+    final (:text, :background) = _scoreboardColors;
+    return (preferText ? text ?? background : background ?? text) ??
+        _localFg ??
+        _localColor ??
+        _default;
+  }
+
+  /// Sets a scoreboard color, or clears it when [color] is null.
+  void setRemoteColor(String source, String channel, Color? color) {
     switch ((source, channel)) {
       case ('operator', 'fg'):
         _operatorFg = color;
@@ -361,11 +384,50 @@ class PenaltyBoxState extends ChangeNotifier {
   void setTeamColor(int teamIdx, Color color) =>
       updateTeam(teamIdx, color: color);
 
+  // Teams whose jersey color the user has switched to the other candidate.
+  final Set<int> _jerseySwitched = {};
+
+  /// Teams entered as colored text on the same background can only be told
+  /// apart by the text.
+  bool get _jerseysAreText {
+    final (a, b) = (team1._scoreboardColors, team2._scoreboardColors);
+    return switch ((a.background, b.background, a.text, b.text)) {
+      (final bg1?, final bg2?, final text1?, final text2?) =>
+        looksAlike(bg1, bg2) && !looksAlike(text1, text2),
+      _ => false,
+    };
+  }
+
+  /// The color a team wears, for telling the teams apart at a glance.
+  Color jerseyColor(int teamIdx) => teamInfo(teamIdx).jerseyColor(
+    preferText: _jerseysAreText != _jerseySwitched.contains(teamIdx),
+  );
+
+  /// A team's name without the words both names start with, for tight spaces:
+  /// "G2 - Salt" and "G2 - Pepper" are "Salt" and "Pepper".
+  String distinctName(int teamIdx) {
+    final words = teamInfo(teamIdx).name.split(' ');
+    final other = teamInfo(3 - teamIdx).name.split(' ');
+    var shared = 0;
+    while (shared < min(words.length, other.length) - 1 &&
+        words[shared] == other[shared]) {
+      shared++;
+    }
+    return words.skip(shared).join(' ');
+  }
+
+  /// Switches a team between its scoreboard text and background color, for
+  /// when the app took the wrong one for the jersey.
+  void switchJerseyColor(int teamIdx) {
+    if (!_jerseySwitched.remove(teamIdx)) _jerseySwitched.add(teamIdx);
+    notifyListeners();
+  }
+
   void updateTeamColor(
     int teamIdx,
     String source,
     String channel,
-    Color color,
+    Color? color,
   ) {
     teamInfo(teamIdx).setRemoteColor(source, channel, color);
     notifyListeners();

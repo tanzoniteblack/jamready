@@ -168,12 +168,7 @@ class _PbmTeamColumn extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showHeader) ...[
-          buildTeamHeader(
-            teamInfo.name,
-            teamInfo.fgColor,
-            teamInfo.bgColor,
-            teamInfo.glowColor,
-          ),
+          buildTeamHeader(teamInfo.name, state.jerseyColor(teamIndex)),
           const SizedBox(height: 10),
         ],
         Expanded(child: SeatCard(seat: state.jammerSeat(teamIndex))),
