@@ -189,6 +189,38 @@ void main() {
       );
     }
 
+    test('team names use the operator name where there is one', () async {
+      operatorClient.prepareTeam('Jam - Salt', [], operatorName: 'Salt');
+      operatorClient.prepareTeam('Jam - Pepper', []);
+      Future<void> waitForNames(String team1, String team2) => waitUntil(
+        () =>
+            state.team1.displayName == team1 &&
+            state.team2.displayName == team2,
+        label: 'team names are $team1 and $team2',
+      );
+
+      await operatorClient.startNewGame(
+        team1: 'Jam - Salt',
+        team2: 'Jam - Pepper',
+      );
+      await waitForNames('Salt', 'Jam - Pepper');
+
+      log('action: start a game whose teams have the names swapped around');
+      await operatorClient.startNewGame(
+        team1: 'Jam - Pepper',
+        team2: 'Jam - Salt',
+      );
+      await waitForNames('Jam - Pepper', 'Salt');
+
+      log('action: set and remove operator names during the game');
+      // CRG saves these to the team too, so they affect its later games.
+      const team = 'ScoreBoard.CurrentGame.Team';
+      operatorClient.setValue('$team(1).AlternateName(operator)', 'Pepper');
+      await waitForNames('Pepper', 'Salt');
+      operatorClient.setValue('$team(2).AlternateName(operator)', null);
+      await waitForNames('Pepper', 'Jam - Salt');
+    });
+
     test('Jam, lineup, and undo control flow', () async {
       await operatorClient.startNewGame();
       await waitUntil(

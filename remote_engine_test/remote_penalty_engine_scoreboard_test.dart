@@ -123,6 +123,46 @@ void main() {
     await clockAction(operatorClient.stopJam);
   });
 
+  test('team names use the operator name where there is one', () async {
+    operatorClient.prepareTeam('Box - Salt', [], operatorName: 'Salt');
+    operatorClient.prepareTeam('Box - Pepper', []);
+    operatorClient.prepareTeam('Box - Sugar', []);
+    Future<void> waitForNames(String team1, String team2) => waitUntil(
+      () => state.team1.name == team1 && state.team2.name == team2,
+      label: 'team names are $team1 and $team2',
+    );
+
+    await operatorClient.startNewGame(
+      team1: 'Box - Salt',
+      team2: 'Box - Pepper',
+    );
+    await waitForNames('Salt', 'Box - Pepper');
+
+    log('action: start a game whose teams have the names swapped around');
+    await operatorClient.startNewGame(
+      team1: 'Box - Pepper',
+      team2: 'Box - Salt',
+    );
+    await waitForNames('Box - Pepper', 'Salt');
+
+    log('action: change to a game without operator names while disconnected');
+    engine.disconnect();
+    await operatorClient.startNewGame(
+      team1: 'Box - Pepper',
+      team2: 'Box - Sugar',
+    );
+    await engine.reconnect();
+    await waitForNames('Box - Pepper', 'Box - Sugar');
+
+    log('action: set and remove operator names during the game');
+    // CRG saves these to the team too, so they affect its later games.
+    const team = 'ScoreBoard.CurrentGame.Team';
+    operatorClient.setValue('$team(1).AlternateName(operator)', 'Pepper');
+    await waitForNames('Pepper', 'Box - Sugar');
+    operatorClient.setValue('$team(1).AlternateName(operator)', null);
+    await waitForNames('Box - Pepper', 'Box - Sugar');
+  });
+
   test('the number list only holds the current game', () async {
     // Skater IDs are unique per game, unlike the IDs reused by other tests.
     const firstId = 'cccccccc-1111-2222-3333-444444444444';

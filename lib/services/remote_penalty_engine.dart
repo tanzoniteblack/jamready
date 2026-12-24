@@ -51,6 +51,9 @@ class RemotePenaltyEngine extends PenaltyEngine {
   static final _reTeamName = RegExp(
     r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Name$',
   );
+  static final _reTeamShortName = RegExp(
+    r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.AlternateName\(operator\)$',
+  );
   static final _reTeamColor = RegExp(
     r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Color\((operator|penalty)\.(fg|bg|glow)\)$',
   );
@@ -243,6 +246,7 @@ class RemotePenaltyEngine extends PenaltyEngine {
       'ScoreBoard.CurrentGame.InJam',
       // Team names and colors
       'ScoreBoard.CurrentGame.Team(1).Name',
+      'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)',
       'ScoreBoard.CurrentGame.Team(1).Color(operator.fg)',
       'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)',
       'ScoreBoard.CurrentGame.Team(1).Color(operator.glow)',
@@ -250,6 +254,7 @@ class RemotePenaltyEngine extends PenaltyEngine {
       'ScoreBoard.CurrentGame.Team(1).Color(penalty.bg)',
       'ScoreBoard.CurrentGame.Team(1).Color(penalty.glow)',
       'ScoreBoard.CurrentGame.Team(2).Name',
+      'ScoreBoard.CurrentGame.Team(2).AlternateName(operator)',
       'ScoreBoard.CurrentGame.Team(2).Color(operator.fg)',
       'ScoreBoard.CurrentGame.Team(2).Color(operator.bg)',
       'ScoreBoard.CurrentGame.Team(2).Color(operator.glow)',
@@ -276,6 +281,11 @@ class RemotePenaltyEngine extends PenaltyEngine {
       'ScoreBoard.CurrentGame.Period(*).Jam(*).TeamJam(*).Fielding(*).SkaterNumber',
       'ScoreBoard.CurrentGame.Team(*).Position(*).RosterNumber',
     ];
+
+    // Names removed while disconnected aren't mentioned in the new snapshot.
+    for (final team in const [1, 2]) {
+      _state.updateTeam(team, shortName: '');
+    }
 
     _log.d('Registering paths');
     _channel?.sink.add(jsonEncode({'action': 'Register', 'paths': paths}));
@@ -352,6 +362,14 @@ class RemotePenaltyEngine extends PenaltyEngine {
       final teamNameMatch = _reTeamName.firstMatch(key);
       if (teamNameMatch != null) {
         delta.teamNames[int.parse(teamNameMatch.group(1)!)] =
+            value?.toString() ?? '';
+        continue;
+      }
+
+      final teamShortNameMatch = _reTeamShortName.firstMatch(key);
+      if (teamShortNameMatch != null) {
+        // CRG sends null when the name is removed.
+        delta.teamShortNames[int.parse(teamShortNameMatch.group(1)!)] =
             value?.toString() ?? '';
         continue;
       }
@@ -452,6 +470,9 @@ class RemotePenaltyEngine extends PenaltyEngine {
 
     for (final e in delta.teamNames.entries) {
       _state.updateTeam(e.key, name: e.value);
+    }
+    for (final e in delta.teamShortNames.entries) {
+      _state.updateTeam(e.key, shortName: e.value);
     }
     for (final e in delta.teamColors.entries) {
       e.value.forEach(
@@ -646,6 +667,7 @@ class _WsDelta {
   int? periodNumber;
   int? periodClockMs;
   final Map<int, String> teamNames = {};
+  final Map<int, String> teamShortNames = {}; // empty if removed
   // team -> {(source, channel): color}, e.g. {1: {('operator','fg'): Color(...)}}
   final Map<int, Map<(String, String), Color>> teamColors = {};
   final Map<int, Map<String, String>> rosterNumbers =

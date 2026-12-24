@@ -90,8 +90,19 @@ class ScoreboardOperatorClient {
 
   /// Creates a reusable team with a roster of [numbers], as the scoreboard's
   /// team editor does. Pass [teamId] to [startNewGame] to play that team.
-  void prepareTeam(String teamId, List<String> numbers) {
+  /// [operatorName] is its alternate name for operator screens.
+  void prepareTeam(
+    String teamId,
+    List<String> numbers, {
+    String? operatorName,
+  }) {
     setValue('ScoreBoard.PreparedTeam($teamId).TeamName', teamId);
+    if (operatorName != null) {
+      setValue(
+        'ScoreBoard.PreparedTeam($teamId).AlternateName(operator)',
+        operatorName,
+      );
+    }
     for (final number in numbers) {
       final skater = 'ScoreBoard.PreparedTeam($teamId).Skater($teamId-$number)';
       setValue('$skater.Name', 'Skater $number');

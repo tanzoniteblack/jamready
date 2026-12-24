@@ -71,6 +71,29 @@ void main() {
       await engine.dispose();
     });
 
+    test('shows the operator team name where there is one', () async {
+      const shortName =
+          'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)';
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.Team(1).Name': 'G2 - Tootsies - Salt',
+        shortName: 'Salt',
+        'ScoreBoard.CurrentGame.Team(2).Name': 'G2 - Tootsies - Pepper',
+      });
+      expect(state.team1.name, 'Salt');
+      expect(state.team2.name, 'G2 - Tootsies - Pepper');
+
+      // A full name arriving later doesn't replace the short one.
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.Team(1).Name': 'G3 - Tootsies - Salt',
+      });
+      expect(state.team1.name, 'Salt');
+
+      await sendAndPump(channel, {shortName: null});
+      expect(state.team1.name, 'G3 - Tootsies - Salt');
+      await engine.dispose();
+    });
+
     test('history resumes a saved game and follows its jams', () async {
       const snapshot = {
         'ScoreBoard.CurrentGame.Game': 'game-one',

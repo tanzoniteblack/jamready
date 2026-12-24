@@ -31,7 +31,16 @@ enum JammerBoxReason {
 
 class TeamInfo {
   final int index;
-  String name;
+
+  /// The full team name.
+  String fullName;
+
+  /// The scoreboard's name for its operator screens, usually shorter than
+  /// [fullName]. Empty if none is set.
+  String shortName = '';
+
+  /// The name to show: the short one where available.
+  String get name => shortName.isNotEmpty ? shortName : fullName;
 
   Color? _operatorFg;
   Color? _operatorBg;
@@ -44,8 +53,9 @@ class TeamInfo {
   Color? _localBg;
   Color? _localGlow;
 
-  TeamInfo({required this.index, this.name = '', Color? color})
-    : _localColor = color;
+  TeamInfo({required this.index, String name = '', Color? color})
+    : fullName = name,
+      _localColor = color;
 
   Color get _default => index == 1 ? Colors.white : Colors.black;
 
@@ -330,15 +340,17 @@ class PenaltyBoxState extends ChangeNotifier {
   void updateTeam(
     int teamIdx, {
     String? name,
+    String? shortName,
     Color? color,
     Color? fgColor,
     Color? bgColor,
   }) {
     final t = teamInfo(teamIdx);
     if (name != null) {
-      t.name = name.isNotEmpty ? name : (teamIdx == 1 ? 'Salt' : 'Pepper');
+      t.fullName = name.isNotEmpty ? name : (teamIdx == 1 ? 'Salt' : 'Pepper');
       teamNamesFromRemote = true;
     }
+    if (shortName != null) t.shortName = shortName;
     if (color != null) t.color = color;
     if (fgColor != null || bgColor != null) {
       t.setLocalColors(fg: fgColor, bg: bgColor, glow: fgColor ?? bgColor);
