@@ -124,12 +124,14 @@ class _SeatCardState extends State<SeatCard>
   Widget build(BuildContext context) {
     final state = context.watch<PenaltyBoxState>();
     final seat = widget.seat;
-    final seatState = seat.state;
+    final seatState = state.displayState(seat);
+    final swapTime = state.swapTimeAtJamStart(seat);
     final teamInfo = state.teamInfo(seat.teamIndex);
 
     // State transition side-effects
     if (_lastState != seatState) {
-      if (seatState == SeatState.standing && _lastState == SeatState.running) {
+      if (seatState == SeatState.standing &&
+          (_lastState == SeatState.running || swapTime != null)) {
         HapticFeedback.heavyImpact();
         Future.delayed(
           const Duration(milliseconds: 150),
@@ -149,7 +151,7 @@ class _SeatCardState extends State<SeatCard>
       _lastState = seatState;
     }
 
-    final secs = displaySeconds(seat.timeRemaining);
+    final secs = displaySeconds(swapTime ?? seat.timeRemaining);
 
     // Pre-stand warn: triple heavy burst at 12s
     if (seatState == SeatState.running && secs <= 12 && !_preStandWarnGiven) {
@@ -368,7 +370,13 @@ class _SeatCardState extends State<SeatCard>
     final isStanding = !isDone && seatState == SeatState.standing;
     final hasSecondPenalty = seat.penaltyCount > 1;
     final canToggleSecondPenalty = !isEmpty && (!isDone || hasSecondPenalty);
-    final timeStr = isEmpty ? '0:30' : seat.timeLabel;
+    // A pending swap shows the time each jammer will have at jam start.
+    final swapTime = state.swapTimeAtJamStart(seat);
+    final timeStr = isEmpty
+        ? '0:30'
+        : swapTime == null
+        ? seat.timeLabel
+        : formatPenaltyTime(swapTime);
     final actionLabel = switch (seatState) {
       SeatState.standing => 'STAND',
       SeatState.done => 'RELEASE',
@@ -395,9 +403,13 @@ class _SeatCardState extends State<SeatCard>
     final swapSat = isJammerSeat ? state.swapSatTime(seat.teamIndex) : null;
     final bothReason = _bothSittingReason(state);
     final showBothJammers = bothReason != null;
+    final pendingLabel = swapTime == null ? null : pendingSwapLabel(swapTime);
     final swapNote = swapSat == null
         ? ''
         : ', other jammer owes ${formatPenaltyTime(swapSat)}';
+    final pendingNote = pendingLabel == null
+        ? ''
+        : ', ${pendingLabel.toLowerCase()}';
     final bothNote = showBothJammers
         ? ', both jammers in the box, ${bothJammersLabel(bothReason).toLowerCase()}'
         : '';
@@ -429,7 +441,8 @@ class _SeatCardState extends State<SeatCard>
               32.0,
             );
         final showTapHint = isEmpty && height >= 132 && width >= 170;
-        final hasFooter = swapSat != null || showBothJammers;
+        final hasFooter =
+            swapSat != null || showBothJammers || pendingLabel != null;
         final footerFontSize = (timerFontSize * 0.28).clamp(12.0, 28.0);
         final footerHeight = hasFooter ? footerFontSize * 1.35 : 0.0;
 
@@ -569,7 +582,7 @@ class _SeatCardState extends State<SeatCard>
         return Semantics(
           button: true,
           label:
-              '${isJammer ? 'Jammer' : 'Blocker'} seat ${isEmpty ? 'empty' : seat.skaterNumber}${pendingNumber == null ? '' : ' #$pendingNumber'}, $timeStr, $actionLabel$swapNote$bothNote',
+              '${isJammer ? 'Jammer' : 'Blocker'} seat ${isEmpty ? 'empty' : seat.skaterNumber}${pendingNumber == null ? '' : ' #$pendingNumber'}, $timeStr, $actionLabel$swapNote$pendingNote$bothNote',
           child: Stack(
             children: [
               // The header is its own edge-to-edge region. It never shares
@@ -610,8 +623,17 @@ class _SeatCardState extends State<SeatCard>
                     children: [
                       if (showBothJammers)
                         Flexible(
-                          child: _BothJammersTag(
+                          child: _JammerTag(
                             label: bothJammersLabel(bothReason),
+                            color: bothJammersColor,
+                            fontSize: footerFontSize,
+                          ),
+                        )
+                      else if (pendingLabel != null)
+                        Flexible(
+                          child: _JammerTag(
+                            label: pendingLabel,
+                            color: pendingSwapColor,
                             fontSize: footerFontSize,
                           ),
                         )
@@ -638,6 +660,9 @@ class _SeatCardState extends State<SeatCard>
 
 /// Magenta used for every "both jammers in the box" indicator.
 const bothJammersColor = Color(0xFFFF2BD6);
+
+/// Used for every "jammer swap waiting for the jam to start" indicator.
+const pendingSwapColor = Color(0xFFB45309);
 
 /// Small bottom-right note on the released jammer's card after a §4.4 swap:
 /// how long they sat, which is the time the other jammer now owes.
@@ -687,13 +712,23 @@ String bothJammersLabel(JammerBoxReason reason) => switch (reason) {
   JammerBoxReason.inBox => 'IN BOX',
 };
 
-/// Bottom-left pill on both jammer cards while both jammers are serving time
-/// at once, saying why this jammer is sitting.
-class _BothJammersTag extends StatelessWidget {
+/// Card tag saying what a pending swap means for the jammer it leaves with
+/// [time] once the next jam starts.
+String pendingSwapLabel(Duration time) =>
+    time <= Duration.zero ? 'OUT AT JAM START' : 'SWAP AT JAM START';
+
+/// Bottom-left pill on both jammer cards while both jammers are in the box,
+/// saying why this jammer is sitting or what a pending swap will do.
+class _JammerTag extends StatelessWidget {
   final String label;
+  final Color color;
   final double fontSize;
 
-  const _BothJammersTag({required this.label, required this.fontSize});
+  const _JammerTag({
+    required this.label,
+    required this.color,
+    required this.fontSize,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -706,7 +741,7 @@ class _BothJammersTag extends StatelessWidget {
           vertical: fontSize * 0.12,
         ),
         decoration: BoxDecoration(
-          color: bothJammersColor,
+          color: color,
           borderRadius: BorderRadius.circular(fontSize),
         ),
         child: Text(

@@ -718,4 +718,63 @@ void main() {
     expect(team1.isOccupied, isTrue);
     expect(team1.timeRemaining, greaterThan(Duration.zero));
   });
+
+  // §4.4.2: a swap can't happen between jams, so a jammer arriving then swaps
+  // when CRG starts the next jam. Real time passes during each CRG round trip,
+  // so times are compared with what was left when the jam ended.
+  for (final (first, second) in const [(1, 2), (2, 1)]) {
+    test('team $second jammer arriving between remote jams swaps with the '
+        'sitting team $first jammer at jam start', () async {
+      log('action: startNewGame, then jam 1');
+      await operatorClient.startNewGame();
+      await waitUntil(
+        () => !state.jamRunning && state.seats.every((s) => s.isEmpty),
+        label: 'remote game is between jams with an empty box',
+      );
+      await clockAction(operatorClient.stopJam);
+      await clockAction(operatorClient.startJam);
+      await waitUntil(() => state.jamRunning, label: 'jam 1 starts');
+
+      final sitting = state.jammerSeat(first);
+      final arriving = state.jammerSeat(second);
+      state.startSeatAnonymously(sitting);
+      state.tick(const Duration(seconds: 12));
+
+      log('action: stopJam (end jam 1) with the first jammer serving');
+      await clockAction(operatorClient.stopJam);
+      await waitUntil(() => !state.jamRunning, label: 'jam 1 ends');
+      final served = const Duration(seconds: 30) - sitting.timeRemaining;
+      expect(served, greaterThanOrEqualTo(const Duration(seconds: 12)));
+      expect(served, lessThan(const Duration(seconds: 30)));
+
+      log('second jammer reports to the box between jams');
+      state.startSeatAnonymously(arriving);
+      await Future.delayed(const Duration(seconds: 2));
+      expect(state.swapTimeAtJamStart(sitting), Duration.zero);
+      expect(state.swapTimeAtJamStart(arriving), served);
+      expect(state.displayState(sitting), SeatState.standing);
+      expect(state.displayState(arriving), SeatState.paused);
+      expect(state.bothJammersSitting, isFalse);
+
+      log('action: startJam (jam 2)');
+      await clockAction(operatorClient.startJam);
+      await waitUntil(() => state.jamRunning, label: 'jam 2 starts');
+      expect(sitting.isOccupied, isTrue);
+      expect(sitting.timeRemaining, Duration.zero);
+      expect(sitting.state, SeatState.done, reason: 'told to leave at once');
+      expect(state.swapSatTime(first), served);
+      expect(arriving.isRunning, isTrue);
+      expect(arriving.timeRemaining, lessThanOrEqualTo(served));
+      expect(
+        arriving.timeRemaining,
+        greaterThan(served - const Duration(seconds: 5)),
+      );
+      expect(state.jammerSwapPending, isFalse);
+
+      state.clearSeat(sitting);
+      state.tick(arriving.timeRemaining);
+      expect(arriving.state, SeatState.done);
+      await clockAction(operatorClient.stopJam);
+    });
+  }
 }

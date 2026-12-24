@@ -122,6 +122,31 @@ void main() {
       await engine.dispose();
     });
 
+    test('a jammer arriving between remote jams swaps at jam start', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': true});
+      seatJammer(state, 1, '10');
+      state.adjustTime(state.team1Jammer, const Duration(seconds: -12));
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': false});
+      // Real time also passes, so compare with what was left at the jam end.
+      final served =
+          const Duration(seconds: 30) - state.team1Jammer.timeRemaining;
+
+      seatJammer(state, 2, '20');
+      expect(state.swapTimeAtJamStart(state.team1Jammer), Duration.zero);
+      expect(state.swapTimeAtJamStart(state.team2Jammer), served);
+
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': true});
+      expectSeatState(state.team1Jammer, SeatState.done);
+      expect(state.team2Jammer.isRunning, isTrue);
+      expect(state.team2Jammer.timeRemaining, lessThanOrEqualTo(served));
+      expect(
+        state.team2Jammer.timeRemaining,
+        greaterThan(served - const Duration(seconds: 1)),
+      );
+      await engine.dispose();
+    });
+
     test('the jam clock running out does not end the jam', () async {
       final (:engine, :channel, :state) = await setupEngine();
       await sendAndPump(channel, {

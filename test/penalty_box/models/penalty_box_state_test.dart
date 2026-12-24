@@ -866,6 +866,13 @@ void main() {
       seatJammer(state, 2, '20');
     }
 
+    // T1 is paused by hand when T2 arrives, so no swap applies.
+    void bothSeatedWithoutSwap() {
+      seatJammer(state, 1, '11');
+      state.toggleSeatTimer(state.team1Jammer);
+      seatJammer(state, 2, '21');
+    }
+
     test('swap records how long the released jammer sat', () {
       simpleSwap();
 
@@ -967,19 +974,14 @@ void main() {
       state.tick(const Duration(seconds: 10));
       state.clearSeat(state.team2Jammer);
 
-      // Both jammers now arrive in a later jam with no swap behind them.
-      state.onJamEnd();
-      seatJammer(state, 1, '11');
-      seatJammer(state, 2, '21');
+      bothSeatedWithoutSwap();
 
       expect(state.bothSittingReason(1), JammerBoxReason.inBox);
       expect(state.bothSittingReason(2), JammerBoxReason.inBox);
     });
 
-    test('both seated between jams with no swap are just in the box', () {
-      state.onJamEnd();
-      seatJammer(state, 1, '10');
-      seatJammer(state, 2, '20');
+    test('both seated with no swap are just in the box', () {
+      bothSeatedWithoutSwap();
 
       expect(state.bothSittingReason(1), JammerBoxReason.inBox);
       expect(state.bothSittingReason(2), JammerBoxReason.inBox);
@@ -988,11 +990,229 @@ void main() {
     test('new game clears swap time', () {
       simpleSwap();
       state.clearTimersForNewGame();
+      bothSeatedWithoutSwap();
+
+      expect(state.bothSittingReason(2), JammerBoxReason.inBox);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // The second jammer reports to the box between jams
+  // ---------------------------------------------------------------------------
+
+  group('jammer arriving between jams', () {
+    const zero = Duration.zero;
+    Duration secs(int s) => Duration(seconds: s);
+
+    void expectPending(Duration? team1, Duration? team2) {
+      expect(state.swapTimeAtJamStart(state.team1Jammer), team1);
+      expect(state.swapTimeAtJamStart(state.team2Jammer), team2);
+      expect(state.jammerSwapPending, team1 != null);
+    }
+
+    // T1 sits [served] in a jam, then T2 arrives after it ends.
+    void arriveBetweenJams({
+      int served = 12,
+      int sittingPenalties = 1,
+      int arrivingPenalties = 1,
+    }) {
+      state.onJamStart();
+      seatJammer(state, 1, '10', penalties: sittingPenalties);
+      state.tick(secs(served));
       state.onJamEnd();
+      seatJammer(state, 2, '20', penalties: arrivingPenalties);
+    }
+
+    test(
+      'the swap waits for the jam start, with the first jammer standing',
+      () {
+        arriveBetweenJams();
+
+        expectPending(zero, secs(12));
+        expect(state.displayState(state.team1Jammer), SeatState.standing);
+        expect(state.displayState(state.team2Jammer), SeatState.paused);
+        expect(state.bothJammersSitting, isFalse);
+        expect(state.firstJammerOut, isNull);
+        // Nothing has been swapped yet.
+        expectJammerTimes(state, team1: secs(18), team2: secs(30));
+      },
+    );
+
+    test('jam start releases the first; the second owes the time served', () {
+      arriveBetweenJams();
+      state.onJamStart();
+
+      expectSeatOccupied(state.team1Jammer, '10');
+      expectSeatState(state.team1Jammer, SeatState.done);
+      expectJammerTimes(state, team1: zero, team2: secs(12));
+      expect(state.team2Jammer.isRunning, isTrue);
+      expect(state.swapSatTime(1), secs(12));
+      expectPending(null, null);
+      expect(state.bothJammersSitting, isFalse);
+
+      state.tick(secs(12));
+      expectSeatState(state.team2Jammer, SeatState.done);
+    });
+
+    test('works the same with the teams the other way around', () {
+      state.onJamStart();
+      seatJammer(state, 2, '20');
+      state.tick(secs(7));
+      state.onJamEnd();
+      seatJammer(state, 1, '10');
+
+      expectPending(secs(7), zero);
+      state.onJamStart();
+      expectJammerTimes(state, team1: secs(7), team2: zero);
+      expect(state.swapSatTime(2), secs(7));
+    });
+
+    test('an arrival started from the open card swaps too', () {
+      state.onJamStart();
+      state.startSeatAnonymously(state.team1Jammer);
+      state.tick(secs(12));
+      state.onJamEnd();
+      state.startSeatAnonymously(state.team2Jammer);
+
+      expectPending(zero, secs(12));
+      state.onJamStart();
+      expectJammerTimes(state, team1: zero, team2: secs(12));
+    });
+
+    test('both arriving between jams are released at the jam start', () {
       seatJammer(state, 1, '10');
       seatJammer(state, 2, '20');
 
-      expect(state.bothSittingReason(2), JammerBoxReason.inBox);
+      expectPending(zero, zero);
+      state.onJamStart();
+      expectJammerTimes(state, team1: zero, team2: zero);
+      expectSeatState(state.team1Jammer, SeatState.done);
+      expectSeatState(state.team2Jammer, SeatState.done);
+    });
+
+    test('an extra arriving penalty is served in full', () {
+      arriveBetweenJams(arrivingPenalties: 2);
+
+      expectPending(zero, secs(42));
+      state.onJamStart();
+      expectJammerTimes(state, team1: zero, team2: secs(42));
+      expect(state.team2Jammer.unmatchedPenalties, 1);
+    });
+
+    test('a first jammer with two penalties keeps the unpaired one', () {
+      arriveBetweenJams(sittingPenalties: 2);
+
+      expectPending(secs(18), zero);
+      expect(state.displayState(state.team1Jammer), SeatState.paused);
+      expect(state.displayState(state.team2Jammer), SeatState.standing);
+      state.onJamStart();
+      expectJammerTimes(state, team1: secs(18), team2: zero);
+      expect(state.team1Jammer.isRunning, isTrue);
+    });
+
+    test('a penalty given to the first jammer between jams is included', () {
+      arriveBetweenJams();
+      state.addPenaltyToSeat(state.team1Jammer);
+
+      expectPending(secs(18), zero);
+    });
+
+    test('no swap with a first jammer who finished as the jam ended', () {
+      arriveBetweenJams(served: 30);
+
+      expectPending(null, null);
+      state.onJamStart();
+      expectSeatEmpty(state.team1Jammer);
+      expectTimeRemaining(state.team2Jammer, secs(30));
+    });
+
+    test('no swap with time already owed from an earlier swap', () {
+      state.onJamStart();
+      seatJammer(state, 1, '10');
+      state.tick(secs(12));
+      seatJammer(state, 2, '20');
+      state.clearSeat(state.team1Jammer);
+      state.tick(secs(2));
+      state.onJamEnd();
+      seatJammer(state, 1, '10');
+
+      expectPending(null, null);
+      expect(state.bothSittingReason(1), JammerBoxReason.newPenalty);
+      state.onJamStart();
+      expectJammerTimes(state, team1: secs(30), team2: secs(10));
+    });
+
+    test('time owed from an earlier swap is kept through a second one', () {
+      state.onJamStart();
+      seatJammer(state, 1, '10');
+      state.tick(secs(15));
+      seatJammer(state, 2, '20', penalties: 2);
+      state.clearSeat(state.team1Jammer);
+      state.tick(secs(10));
+      state.onJamEnd();
+      seatJammer(state, 1, '11');
+
+      expectPending(zero, secs(5));
+      state.onJamStart();
+      expectJammerTimes(state, team1: zero, team2: secs(5));
+      expect(state.team2Jammer.isRunning, isTrue);
+    });
+
+    test('clearing a jammer seated by mistake calls off the swap', () {
+      arriveBetweenJams();
+      state.clearSeat(state.team2Jammer);
+
+      expectPending(null, null);
+      expectSeatState(state.team1Jammer, SeatState.paused);
+      state.onJamStart();
+      expectTimeRemaining(state.team1Jammer, secs(18));
+      expect(state.team1Jammer.isRunning, isTrue);
+    });
+
+    test('time corrected between jams counts in the swap', () {
+      arriveBetweenJams();
+      state.adjustTime(state.team1Jammer, secs(-3)); // sat 15, not 12
+      expectPending(zero, secs(15));
+      state.adjustTime(state.team2Jammer, secs(2));
+      expectPending(zero, secs(17));
+
+      state.onJamStart();
+      expectJammerTimes(state, team1: zero, team2: secs(17));
+    });
+
+    test('tapping a jammer waiting on a swap does not start their timer', () {
+      arriveBetweenJams();
+      state.toggleSeatTimer(state.team1Jammer);
+      state.toggleSeatTimer(state.team2Jammer);
+
+      expect(state.team1Jammer.isRunning, isFalse);
+      expect(state.team2Jammer.isRunning, isFalse);
+    });
+
+    test('the swap is recorded in both trips when the jam starts', () {
+      arriveBetweenJams();
+      final trips = state.history.current!.trips;
+      expect(trips.any((t) => t.isSwap), isFalse);
+
+      state.onJamStart();
+      expect(trips.map((t) => t.noteTexts.single), [
+        'jammer swap, sat 0:12',
+        'jammer swap, owes 0:12',
+      ]);
+    });
+
+    test('a blocker arriving between jams does not cause a swap', () {
+      state.onJamStart();
+      seatJammer(state, 1, '10');
+      state.tick(secs(12));
+      state.onJamEnd();
+      final blocker = seatBlocker(state, 2, '22');
+
+      expectPending(null, null);
+      expect(state.swapTimeAtJamStart(blocker), isNull);
+      state.onJamStart();
+      expectTimeRemaining(state.team1Jammer, secs(18));
+      expectTimeRemaining(blocker, secs(30));
     });
   });
 }

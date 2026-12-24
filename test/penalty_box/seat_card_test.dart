@@ -41,6 +41,16 @@ PenaltyBoxState _bothSittingState() {
   return state;
 }
 
+// T1 sits 12 seconds, then T2 arrives after the jam ends.
+PenaltyBoxState _pendingSwapState() {
+  final state = makeState()..onJamStart();
+  seatJammer(state, 1, '10');
+  state.tick(const Duration(seconds: 12));
+  state.onJamEnd();
+  seatJammer(state, 2, '20');
+  return state;
+}
+
 void main() {
   testWidgets('+30 and −30 controls change the seat timer by 30 seconds', (
     tester,
@@ -278,6 +288,79 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('NO SWAP'), findsNothing);
   });
+
+  testWidgets('cards show a swap waiting for the jam, then apply it', (
+    tester,
+  ) async {
+    final state = _pendingSwapState();
+
+    await tester.pumpWidget(_jammerCard(state, 2));
+    expect(find.text('0:12'), findsOneWidget);
+    expect(find.text('PAUSED'), findsOneWidget);
+    expect(find.text('SWAP AT JAM START'), findsOneWidget);
+
+    await tester.pumpWidget(_jammerCard(state, 1));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('0:00'), findsOneWidget);
+    expect(find.text('STAND'), findsOneWidget);
+    expect(find.text('OUT AT JAM START'), findsOneWidget);
+    expect(find.text('RELEASE'), findsNothing);
+
+    // They can't leave until the jam starts, so a tap doesn't release them.
+    await tester.tap(find.byType(SeatCard));
+    await tester.pump();
+    expect(state.team1Jammer.isOccupied, isTrue);
+    expect(find.text('STAND'), findsOneWidget);
+
+    state.onJamStart();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('0:00'), findsOneWidget);
+    expect(find.text('RELEASE'), findsOneWidget);
+    expect(find.text('OUT AT JAM START'), findsNothing);
+    expect(find.text('SAT 0:12'), findsOneWidget);
+
+    // Now a tap releases them.
+    await tester.tap(find.byType(SeatCard));
+    await tester.pump();
+    expect(state.team1Jammer.isEmpty, isTrue);
+  });
+
+  for (final size in const [Size(360, 740), Size(844, 390), Size(667, 375)]) {
+    testWidgets('jammers-only screen announces a waiting swap at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = _pendingSwapState();
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            home: TimerViewHost(engine: LocalPenaltyEngine(state)),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('JAMMER SWAP AT JAM START'), findsOneWidget);
+      expect(find.text('#10 STAND NOW, OUT AT JAM START'), findsOneWidget);
+      expect(find.text('#20 SERVES 0:12'), findsOneWidget);
+      expect(find.textContaining('NO SWAP'), findsNothing);
+
+      state.onJamStart();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('JAM START'), findsNothing);
+      expect(find.textContaining('NO SWAP'), findsNothing);
+      expect(find.text('RELEASE'), findsOneWidget);
+
+      state.clearSeat(state.team1Jammer); // stops the release vibration
+      await tester.pump();
+    });
+  }
 
   testWidgets(
     'entering a number on an open card presets it without starting a timer',

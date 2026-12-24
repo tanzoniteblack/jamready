@@ -154,12 +154,15 @@ double _contrastRatio(Color first, Color second) {
 }
 
 /// Computes the dynamic accent color based on seat states.
-Color? computeAccentFromSeats(Iterable<SkaterSeat> seats, [Color? teamColor]) {
-  if (seats.any((s) => s.state == SeatState.done)) return Colors.red.shade700;
-  if (seats.any((s) => s.state == SeatState.standing)) {
-    return Colors.amber.shade600;
-  }
-  if (teamColor != null && seats.any((s) => s.state == SeatState.running)) {
+Color? computeAccentFromSeats(
+  PenaltyBoxState state,
+  Iterable<SkaterSeat> seats, [
+  Color? teamColor,
+]) {
+  final seatStates = seats.map(state.displayState).toSet();
+  if (seatStates.contains(SeatState.done)) return Colors.red.shade700;
+  if (seatStates.contains(SeatState.standing)) return Colors.amber.shade600;
+  if (teamColor != null && seatStates.contains(SeatState.running)) {
     return teamColor;
   }
   return null;

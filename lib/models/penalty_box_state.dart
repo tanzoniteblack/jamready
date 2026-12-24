@@ -7,6 +7,16 @@ import 'skater_seat.dart';
 
 enum ConnectionStatus { disconnected, connecting, connected }
 
+/// What a §4.4 swap leaves the sitting and arriving jammers with, and how long
+/// the sitting jammer had served on the swapped penalties.
+typedef _JammerSwapTimes = ({
+  Duration sitting,
+  Duration arriving,
+  int sittingUnmatched,
+  int arrivingUnmatched,
+  Duration sat,
+});
+
 /// Why a jammer is in the box while the other jammer is too.
 enum JammerBoxReason {
   /// Serving time handed over by a §4.4 swap.
@@ -259,11 +269,14 @@ class PenaltyBoxState extends ChangeNotifier {
   // jammer cards can explain why each is sitting.
   int? _swapTimeTeam;
 
-  /// Both jammers have penalty time left at once — no swap is releasing either.
-  bool get bothJammersSitting => [
-    team1Jammer,
-    team2Jammer,
-  ].every((s) => s.isOccupied && s.timeRemaining > Duration.zero);
+  /// Both jammers have penalty time left at once — no swap is releasing
+  /// either, now or when the next jam starts.
+  bool get bothJammersSitting =>
+      !jammerSwapPending &&
+      [
+        team1Jammer,
+        team2Jammer,
+      ].every((s) => s.isOccupied && s.timeRemaining > Duration.zero);
 
   /// Why this team's jammer is sitting while both jammers are, else null.
   JammerBoxReason? bothSittingReason(int teamIdx) {
@@ -543,6 +556,7 @@ class PenaltyBoxState extends ChangeNotifier {
   void onJamStart() {
     jamRunning = true;
     recordRunningJam();
+    final arrivedJammer = _jammerArrivedBetweenJams;
 
     // Start all occupied seat timers (jammers included — they auto-start on jam start)
     for (final seat in seats) {
@@ -554,6 +568,8 @@ class PenaltyBoxState extends ChangeNotifier {
 
     // Release jammers at 0:00 that have served their time between jams
     _applyJammerSync();
+    // A swap can't happen between jams, so it takes effect now.
+    if (arrivedJammer != null) _applyJammerArrivalSync(arrivedJammer);
 
     notifyListeners();
   }
@@ -580,16 +596,55 @@ class PenaltyBoxState extends ChangeNotifier {
 
   /// WFTDA §4.4 — jammer arrival sync.
   /// Called when a jammer is seated while a jam is running and the other
-  /// jammer is already serving time. Synchronizes both clocks per the rules.
-  ///
-  /// Uses [unmatchedPenalties] instead of [penaltyCount] so penalties that
-  /// were already paired in a prior swap are never re-matched.
+  /// jammer is already serving time, or at jam start for a jammer who was
+  /// seated between jams. Synchronizes both clocks per the rules.
   void _applyJammerArrivalSync(SkaterSeat arriving) {
-    const pd = Duration(seconds: 30);
     final sitting = jammerSeat(arriving.teamIndex == 1 ? 2 : 1);
-    if (!sitting.isOccupied || !sitting.isRunning) return;
+    if (!sitting.isRunning) return;
+    final swap = _jammerSwapTimes(sitting: sitting, arriving: arriving);
+    if (swap == null) return;
+
+    final swapped =
+        swap.arriving != arriving.timeRemaining ||
+        swap.sitting < sitting.timeRemaining;
+    arriving.timeRemaining = swap.arriving;
+    sitting.timeRemaining = swap.sitting;
+    sitting.unmatchedPenalties = swap.sittingUnmatched;
+    arriving.unmatchedPenalties = swap.arrivingUnmatched;
+    if (sitting.timeRemaining <= Duration.zero) {
+      sitting.isRunning = false;
+      _jammerSwap = (teamIndex: sitting.teamIndex, sat: swap.sat);
+      if (swap.arriving > Duration.zero) _swapTimeTeam = arriving.teamIndex;
+    }
+    if (swap.arriving <= Duration.zero) arriving.isRunning = false;
+
+    if (swapped) {
+      history.updated(
+        sitting,
+        sitting.timeRemaining <= Duration.zero
+            ? TripNote(TripNoteKind.swapReleased, swap.sat)
+            : TripNote(TripNoteKind.swapReduced, sitting.timeRemaining),
+      );
+      history.updated(arriving, TripNote(TripNoteKind.swapOwes, swap.arriving));
+    }
+  }
+
+  /// The times a §4.4 swap leaves both jammers with, or null if no swap
+  /// applies. Changes nothing.
+  ///
+  /// Uses [SkaterSeat.unmatchedPenalties] instead of [SkaterSeat.penaltyCount]
+  /// so penalties that were already paired in a prior swap are never
+  /// re-matched.
+  static _JammerSwapTimes? _jammerSwapTimes({
+    required SkaterSeat sitting,
+    required SkaterSeat arriving,
+  }) {
+    const pd = Duration(seconds: 30);
+    if (sitting.isEmpty || arriving.isEmpty) return null;
+    if (sitting.timeRemaining <= Duration.zero) return null;
+    if (arriving.timeRemaining <= Duration.zero) return null;
     // All of sitting's penalties already matched — arriving serves full time
-    if (sitting.unmatchedPenalties == 0) return;
+    if (sitting.unmatchedPenalties == 0) return null;
 
     // A completed penalty cannot be paired with a later arrival. Limit the
     // eligible penalties to the penalties that still have time remaining.
@@ -598,11 +653,19 @@ class PenaltyBoxState extends ChangeNotifier {
         pd.inMicroseconds;
     var sittingMax = pd * min(sitting.unmatchedPenalties, activePenalties);
     var arrivingMax = pd * arriving.penaltyCount;
+    // The arriving jammer hasn't served anything yet, so any difference from
+    // full time was entered by hand. It is kept on top of the swapped time.
+    final adjustment = arriving.timeRemaining - arrivingMax;
     // Clamp sitting's eligible time to the unmatched portion
     var sittingTime = sitting.timeRemaining < sittingMax
         ? sitting.timeRemaining
         : sittingMax;
+    // Time still owed on penalties paired in an earlier swap can't be reduced
+    // again, so it stays on the clock.
+    final settledTime = sitting.timeRemaining - sittingTime;
     var arrivingTime = arrivingMax;
+    var sittingUnmatched = sitting.unmatchedPenalties;
+    var arrivingUnmatched = arriving.unmatchedPenalties;
     // Time the sitting jammer has already served on the eligible penalties.
     final elapsed = sittingMax - sittingTime;
 
@@ -616,8 +679,8 @@ class PenaltyBoxState extends ChangeNotifier {
 
     if (sittingMax == Duration.zero || arrivingMax == Duration.zero) {
       // One side fully cancelled — values already correct after loop
-      sitting.unmatchedPenalties = sittingMax.inSeconds ~/ 30;
-      arriving.unmatchedPenalties = arrivingMax.inSeconds ~/ 30;
+      sittingUnmatched = sittingMax.inSeconds ~/ 30;
+      arrivingUnmatched = arrivingMax.inSeconds ~/ 30;
     } else if (sittingMax <= arrivingMax) {
       // §4.4.1 (extended): sitting released; arriving serves elapsed + any
       // extra unmatched penalties beyond what sitting had. sittingMax and
@@ -625,39 +688,58 @@ class PenaltyBoxState extends ChangeNotifier {
       // remaining elapsed equals the original.
       arrivingTime = elapsed + (arrivingMax - sittingMax);
       sittingTime = Duration.zero;
-      sitting.unmatchedPenalties = 0;
-      arriving.unmatchedPenalties = (arrivingMax - sittingMax).inSeconds ~/ 30;
+      sittingUnmatched = 0;
+      arrivingUnmatched = (arrivingMax - sittingMax).inSeconds ~/ 30;
     } else {
       // §4.4.3 nightmare: sitting has more unmatched — keep existing times
       arrivingTime = arrivingMax;
-      sittingTime = sitting.timeRemaining;
-      // unmatchedPenalties unchanged for both
+      sittingTime = sitting.timeRemaining - settledTime;
+      // unmatched penalties unchanged for both
     }
 
-    final swapped =
-        arrivingTime != arriving.timeRemaining ||
-        sittingTime < sitting.timeRemaining;
-    arriving.timeRemaining = arrivingTime;
-    if (sittingTime < sitting.timeRemaining) {
-      sitting.timeRemaining = sittingTime;
-    }
-    if (sitting.timeRemaining <= Duration.zero) {
-      sitting.isRunning = false;
-      _jammerSwap = (teamIndex: sitting.teamIndex, sat: elapsed);
-      if (arrivingTime > Duration.zero) _swapTimeTeam = arriving.teamIndex;
-    }
-    if (arrivingTime <= Duration.zero) arriving.isRunning = false;
-
-    if (swapped) {
-      history.updated(
-        sitting,
-        sitting.timeRemaining <= Duration.zero
-            ? TripNote(TripNoteKind.swapReleased, elapsed)
-            : TripNote(TripNoteKind.swapReduced, sitting.timeRemaining),
-      );
-      history.updated(arriving, TripNote(TripNoteKind.swapOwes, arrivingTime));
-    }
+    final adjustedArriving = arrivingTime + adjustment;
+    return (
+      sitting: sittingTime + settledTime,
+      arriving: adjustedArriving.isNegative ? Duration.zero : adjustedArriving,
+      sittingUnmatched: sittingUnmatched,
+      arrivingUnmatched: arrivingUnmatched,
+      sat: elapsed,
+    );
   }
+
+  /// The jammer seated since the last jam ended, whose arrival can't swap
+  /// until the next jam starts. If both were, neither has served any time and
+  /// it doesn't matter which one counts as arriving.
+  SkaterSeat? get _jammerArrivedBetweenJams => [
+    team2Jammer,
+    team1Jammer,
+  ].where((s) => s.isOccupied && s.arrivedBetweenJams).firstOrNull;
+
+  /// Whether a jammer swap is waiting for the next jam to start.
+  bool get jammerSwapPending => swapTimeAtJamStart(team1Jammer) != null;
+
+  /// The time the jammer in [seat] will have once the next jam starts, while
+  /// a swap is waiting for it; otherwise null. A jammer with zero should
+  /// stand now and leaves as soon as the jam starts.
+  ///
+  /// Worked out from the seats each time, so corrections made between jams
+  /// (a mistaken jammer cleared, time adjusted) are always reflected.
+  Duration? swapTimeAtJamStart(SkaterSeat seat) {
+    final arriving = _jammerArrivedBetweenJams;
+    if (arriving == null || !_isJammerSeat(seat)) return null;
+    final swap = _jammerSwapTimes(
+      sitting: jammerSeat(arriving.teamIndex == 1 ? 2 : 1),
+      arriving: arriving,
+    );
+    return identical(seat, arriving) ? swap?.arriving : swap?.sitting;
+  }
+
+  /// [seat]'s state as the officials should act on it: a jammer whom a
+  /// pending swap will release has to stand before the jam starts.
+  SeatState displayState(SkaterSeat seat) =>
+      swapTimeAtJamStart(seat) == Duration.zero
+      ? SeatState.standing
+      : seat.state;
 
   void setJamInfo(int period, int jam) {
     periodNumber = period;
@@ -834,6 +916,8 @@ class PenaltyBoxState extends ChangeNotifier {
 
   void toggleSeatTimer(SkaterSeat seat) {
     if (!seat.isOccupied || seat.timeRemaining <= Duration.zero) return;
+    // Time served before the jam starts would change what the swap leaves.
+    if (!seat.isRunning && swapTimeAtJamStart(seat) != null) return;
     seat.isRunning = !seat.isRunning;
     history.updated(
       seat,
