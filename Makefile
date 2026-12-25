@@ -1,4 +1,6 @@
-.PHONY: check-release-tag unit integration test serve-web screenshots build-scoreboards test-scoreboards build-ios build-android release
+AAB := build/app/outputs/bundle/release/app-release.aab
+
+.PHONY: check-release-tag set-aside-aab unit integration test serve-web screenshots build-scoreboards test-scoreboards build-ios build-android release
 
 # Store builds are only made from a tagged release, so that a tested beta build
 # can be promoted to the final release as is. The tag isn't put in the app, or
@@ -10,6 +12,11 @@ check-release-tag:
 		exit 1; \
 	fi; \
 	echo "Building $$tag"
+
+# Move any earlier App Bundle out of the way before anything can fail, so that
+# app-release.aab only exists if this build made it. Keeps just the latest one.
+set-aside-aab:
+	@if [ -f $(AAB) ]; then mv -f $(AAB) build/app-release.previous.aab; fi
 
 # Run unit and widget tests only (fast, no device required)
 unit:
@@ -44,10 +51,10 @@ build-ios: check-release-tag test
 	flutter build ipa
 
 # Build Android App Bundle only (tests must pass first)
-build-android: check-release-tag test
+build-android: set-aside-aab check-release-tag test
 	flutter build appbundle --release
 
 # Run all tests against all scoreboard versions, then build both release artifacts
-release: check-release-tag test test-scoreboards
+release: set-aside-aab check-release-tag test test-scoreboards
 	flutter build ipa
 	flutter build appbundle --release
