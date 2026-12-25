@@ -174,16 +174,35 @@ Future<void> _jamBoxScreens(WidgetTester tester) async {
   await tester.tapAt(const Offset(10, 10));
   await _settle(tester);
 
+  // Every seat, with both teams in their own colors.
+  state.updateTeam(1, name: 'Teal', color: const Color(0xFF26A69A));
+  state.updateTeam(2, name: 'Pink', color: const Color(0xFFEC407A));
+  state.setTimerView(AppRole.solo);
+  state.seatSkater(
+    seat: state.team2Blocker1,
+    number: '7',
+    position: SkaterPosition.blocker,
+    penaltyCount: 2,
+  );
+  state.seatSkater(
+    seat: state.team2Blocker2,
+    number: '44',
+    position: SkaterPosition.blocker,
+  );
+  state.adjustTime(state.team2Blocker1, const Duration(seconds: -13));
+  state.adjustTime(state.team2Blocker2, const Duration(seconds: -21));
+  await _snap(tester, '10-jambox-team-colors');
+
   // Box history, for a scoreboard game so it has jam numbers.
   state.history.restore([_sampleHistoryGame(state)]);
   await tester.tap(find.byTooltip('Box history'));
   await _settle(tester);
   await tester.tap(find.byTooltip('Choose game'));
   await _settle(tester);
-  // The sample game starts at 9:02; the live one is also Salt vs Pepper.
+  // The sample game starts at 9:02; the live one has the same teams.
   await tester.tap(find.textContaining(', 9:02 ').last);
   await _settle(tester);
-  await _snap(tester, '10-jambox-history');
+  await _snap(tester, '11-jambox-history');
   await _back(tester);
 }
 
