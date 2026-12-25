@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 import '../models/scoreboard_state.dart';
@@ -206,6 +207,12 @@ class _JamTimerHomeScreenState extends State<JamTimerHomeScreen> {
 
                 TextFormField(
                   controller: _hostController,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                  ],
                   style: const TextStyle(color: Colors.white),
                   decoration: _inputDecoration(
                     "Host / IP Address",

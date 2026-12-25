@@ -129,6 +129,11 @@ class RemoteGameEngine implements GameEngine {
   void _registerPaths() {
     if (!_isConnected) return;
 
+    // Names removed while disconnected aren't mentioned in the new snapshot.
+    for (final team in [_state.team1, _state.team2]) {
+      team.alternateName = '';
+    }
+
     final paths = [
       "ScoreBoard.CurrentGame.Game",
       "ScoreBoard.CurrentGame.Clock(Period).Time",
@@ -160,7 +165,7 @@ class RemoteGameEngine implements GameEngine {
       "ScoreBoard.CurrentGame.InjuryContinuationUpcoming",
       "ScoreBoard.CurrentGame.Rule(Jam.InjuryContinuation)",
       "ScoreBoard.CurrentGame.Team(1).Name",
-      "ScoreBoard.CurrentGame.Team(1).AlternateName(Operator)",
+      "ScoreBoard.CurrentGame.Team(1).AlternateName(operator)",
       "ScoreBoard.CurrentGame.Team(1).UniformColor",
       "ScoreBoard.CurrentGame.Team(1).Color(operator.fg)",
       "ScoreBoard.CurrentGame.Team(1).Color(operator.bg)",
@@ -171,7 +176,7 @@ class RemoteGameEngine implements GameEngine {
       "ScoreBoard.CurrentGame.Team(1).Id",
       "ScoreBoard.CurrentGame.Team(1).Injury",
       "ScoreBoard.CurrentGame.Team(2).Name",
-      "ScoreBoard.CurrentGame.Team(2).AlternateName(Operator)",
+      "ScoreBoard.CurrentGame.Team(2).AlternateName(operator)",
       "ScoreBoard.CurrentGame.Team(2).UniformColor",
       "ScoreBoard.CurrentGame.Team(2).Color(operator.fg)",
       "ScoreBoard.CurrentGame.Team(2).Color(operator.bg)",

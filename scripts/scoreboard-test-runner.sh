@@ -21,6 +21,14 @@ SCOREBOARD_ALL_VERSIONS=(
   v2025.0
 )
 
+# Keep macOS awake until the calling script exits. Sleeping mid-run pauses the
+# tests, emulators and Docker, which shows up as unrelated timeouts. This can't
+# stop a closed lid from sleeping the Mac. No-op where caffeinate is missing (CI).
+scoreboard_prevent_sleep() {
+  command -v caffeinate &>/dev/null || return 0
+  caffeinate -is -w "$$" </dev/null &>/dev/null &
+}
+
 scoreboard_require_positive_integer() {
   local option="$1" value="$2"
   if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:vibration/vibration.dart';
 import '../models/penalty_box_state.dart';
 import '../models/skater_seat.dart';
+import '../styles/team_colors.dart';
 import '../styles/text_styles.dart';
 import 'skater_entry_dialog.dart';
 
@@ -92,9 +93,11 @@ class _SeatCardState extends State<SeatCard>
           : SkaterPosition.blocker,
       teamName: state.teamInfo(seat.teamIndex).name,
       barrierDismissible: true,
-      knownNumbers: state.knownNumbers(seat.teamIndex),
+      knownNumbers: () => state.knownNumbers(seat.teamIndex),
       onTrackNumbers: () => state.onTrackNumbers(seat.teamIndex),
-      lineupChanges: state,
+      canClearNumbers: () => state.canFlushNumbers(seat.teamIndex),
+      onClearNumbers: () => state.flushNumbers(seat.teamIndex),
+      numberChanges: state,
     );
     if (result != null && mounted) {
       state.setSkaterNumber(seat, result.number, position: result.position);
@@ -122,12 +125,13 @@ class _SeatCardState extends State<SeatCard>
   Widget build(BuildContext context) {
     final state = context.watch<PenaltyBoxState>();
     final seat = widget.seat;
-    final seatState = seat.state;
-    final teamInfo = state.teamInfo(seat.teamIndex);
+    final seatState = state.displayState(seat);
+    final swapTime = state.swapTimeAtJamStart(seat);
 
     // State transition side-effects
     if (_lastState != seatState) {
-      if (seatState == SeatState.standing && _lastState == SeatState.running) {
+      if (seatState == SeatState.standing &&
+          (_lastState == SeatState.running || swapTime != null)) {
         HapticFeedback.heavyImpact();
         Future.delayed(
           const Duration(milliseconds: 150),
@@ -147,7 +151,7 @@ class _SeatCardState extends State<SeatCard>
       _lastState = seatState;
     }
 
-    final secs = displaySeconds(seat.timeRemaining);
+    final secs = displaySeconds(swapTime ?? seat.timeRemaining);
 
     // Pre-stand warn: triple heavy burst at 12s
     if (seatState == SeatState.running && secs <= 12 && !_preStandWarnGiven) {
@@ -200,14 +204,7 @@ class _SeatCardState extends State<SeatCard>
       SeatState.paused => const Color(0xFF155D8F),
       SeatState.empty => Colors.transparent,
     };
-    final teamSurfaceColor = _teamSurfaceColor(teamInfo);
-    final teamAccentColor = _visibleTeamAccent(teamInfo.fgColor, teamInfo);
-    final teamHaloColor = _visibleTeamAccent(teamInfo.glowColor, teamInfo);
-    final teamRailColor = _visibleTeamAccent(teamInfo.bgColor, teamInfo);
-    final isEmpty = seatState == SeatState.empty;
-    final teamAlpha = isEmpty ? 0.48 : 0.7;
-    final borderAlpha = isEmpty ? 0.48 : 0.92;
-    final haloAlpha = isEmpty ? 0.2 : 0.34;
+    final jersey = state.jerseyColor(seat.teamIndex);
 
     return GestureDetector(
       onTap: () => _onTap(state),
@@ -218,108 +215,20 @@ class _SeatCardState extends State<SeatCard>
         width: double.infinity,
         height: double.infinity,
         decoration: BoxDecoration(
-          color: const Color(0xFF0E1012),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              teamSurfaceColor.withValues(alpha: teamAlpha),
-              const Color(0xFF101215),
-              const Color(0xFF08090A),
-            ],
-            stops: const [0, 0.58, 1],
-          ),
-          border: Border.all(
-            color: teamAccentColor.withValues(alpha: borderAlpha),
-            width: isEmpty ? 2 : 2.6,
-          ),
+          color: jersey,
+          border: Border.all(color: outlineFor(jersey), width: 2),
           borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            BoxShadow(
-              color: teamHaloColor.withValues(alpha: haloAlpha),
-              blurRadius: isEmpty ? 10 : 16,
-              spreadRadius: isEmpty ? 0 : 1,
-            ),
-          ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(6),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: Alignment.topLeft,
-                      radius: 1.05,
-                      colors: [
-                        teamHaloColor.withValues(alpha: isEmpty ? 0.16 : 0.24),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (seatState != SeatState.empty)
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        colors: [
-                          stateGradientColor.withValues(alpha: 0.28),
-                          Colors.transparent,
-                        ],
-                        radius: 0.82,
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: isEmpty ? 7 : 10,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        teamRailColor.withValues(alpha: isEmpty ? 0.48 : 0.88),
-                        teamHaloColor.withValues(alpha: isEmpty ? 0.34 : 0.7),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.16),
-                        Colors.black.withValues(alpha: 0.5),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              _buildContent(context, state, seat, seatState, teamInfo),
-              // Steady, not pulsing: pulsing means "act now" (stand, release).
-              if (_bothSittingReason(state) != null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: bothJammersColor, width: 5),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          child: _buildContent(
+            context,
+            state,
+            seat,
+            seatState,
+            state.distinctName(seat.teamIndex),
+            jersey,
+            stateGradientColor,
           ),
         ),
       ),
@@ -331,32 +240,16 @@ class _SeatCardState extends State<SeatCard>
       ? state.bothSittingReason(widget.seat.teamIndex)
       : null;
 
-  Color _teamSurfaceColor(TeamInfo teamInfo) {
-    final source = teamInfo.bgColor;
-    final blend = source.computeLuminance() > 0.65 ? 0.18 : 0.34;
-    return Color.lerp(const Color(0xFF0E1012), source, blend)!;
-  }
-
-  Color _visibleTeamAccent(Color candidate, TeamInfo teamInfo) {
-    if (candidate.computeLuminance() < 0.08) {
-      final fallback = teamInfo.glowColor.computeLuminance() > 0.08
-          ? teamInfo.glowColor
-          : teamInfo.fgColor;
-      return Color.lerp(fallback, Colors.white, 0.34)!;
-    }
-    if (candidate.computeLuminance() > 0.88) {
-      return Color.lerp(candidate, const Color(0xFF9DB7FF), 0.18)!;
-    }
-    return candidate;
-  }
-
   Widget _buildContent(
     BuildContext context,
     PenaltyBoxState state,
     SkaterSeat seat,
     SeatState seatState,
-    TeamInfo teamInfo,
+    String teamName,
+    Color jersey,
+    Color stateColor,
   ) {
+    final ink = inkOn(jersey);
     final isEmpty = seatState == SeatState.empty;
     final pendingNumber = state.pendingNumber(seat);
     final shownNumber = state.displayNumber(seat);
@@ -366,7 +259,13 @@ class _SeatCardState extends State<SeatCard>
     final isStanding = !isDone && seatState == SeatState.standing;
     final hasSecondPenalty = seat.penaltyCount > 1;
     final canToggleSecondPenalty = !isEmpty && (!isDone || hasSecondPenalty);
-    final timeStr = isEmpty ? '0:30' : seat.timeLabel;
+    // A pending swap shows the time each jammer will have at jam start.
+    final swapTime = state.swapTimeAtJamStart(seat);
+    final timeStr = isEmpty
+        ? '0:30'
+        : swapTime == null
+        ? seat.timeLabel
+        : formatPenaltyTime(swapTime);
     final actionLabel = switch (seatState) {
       SeatState.standing => 'STAND',
       SeatState.done => 'RELEASE',
@@ -380,22 +279,27 @@ class _SeatCardState extends State<SeatCard>
       SeatState.standing => Colors.amber.shade300,
       SeatState.done => Colors.red.shade300,
       SeatState.paused => const Color(0xFF6CC7FF),
-      SeatState.empty => Colors.white24,
+      SeatState.empty => Colors.white38,
     };
     final labelColor = switch (seatState) {
       SeatState.standing => Colors.amber.shade400,
       SeatState.done => Colors.red.shade400,
       SeatState.paused => const Color(0xFF6CC7FF),
-      _ => Colors.white38,
+      SeatState.running => Colors.white60,
+      SeatState.empty => Colors.white70,
     };
     final isJammer = seat.position == SkaterPosition.jammer;
     final isJammerSeat = state.jammerSeat(seat.teamIndex) == seat;
     final swapSat = isJammerSeat ? state.swapSatTime(seat.teamIndex) : null;
     final bothReason = _bothSittingReason(state);
     final showBothJammers = bothReason != null;
+    final pendingLabel = swapTime == null ? null : pendingSwapLabel(swapTime);
     final swapNote = swapSat == null
         ? ''
         : ', other jammer owes ${formatPenaltyTime(swapSat)}';
+    final pendingNote = pendingLabel == null
+        ? ''
+        : ', ${pendingLabel.toLowerCase()}';
     final bothNote = showBothJammers
         ? ', both jammers in the box, ${bothJammersLabel(bothReason).toLowerCase()}'
         : '';
@@ -427,7 +331,8 @@ class _SeatCardState extends State<SeatCard>
               32.0,
             );
         final showTapHint = isEmpty && height >= 132 && width >= 170;
-        final hasFooter = swapSat != null || showBothJammers;
+        final hasFooter =
+            swapSat != null || showBothJammers || pendingLabel != null;
         final footerFontSize = (timerFontSize * 0.28).clamp(12.0, 28.0);
         final footerHeight = hasFooter ? footerFontSize * 1.35 : 0.0;
 
@@ -493,7 +398,7 @@ class _SeatCardState extends State<SeatCard>
                 'TAP START',
                 maxLines: 1,
                 style: AppTextStyles.clockLabel.copyWith(
-                  color: Colors.white38,
+                  color: Colors.white60,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0,
@@ -534,21 +439,21 @@ class _SeatCardState extends State<SeatCard>
                             compact: tinyCard,
                             label: '−30',
                             semanticLabel: 'Remove 30-second penalty',
-                            color: Colors.amber.shade100,
+                            color: ink,
                             onTap: () => state.removePenaltyFromSeat(seat),
                           ),
                         ),
                         VerticalDivider(
                           width: 1,
                           thickness: 1,
-                          color: Colors.white.withValues(alpha: 0.3),
+                          color: ink.withValues(alpha: 0.35),
                         ),
                         Expanded(
                           child: _HeaderPenaltyButton(
                             compact: tinyCard,
                             label: '+30',
                             semanticLabel: 'Add 30-second penalty',
-                            color: Colors.white,
+                            color: ink,
                             onTap: () => state.addPenaltyToSeat(seat),
                           ),
                         ),
@@ -558,7 +463,7 @@ class _SeatCardState extends State<SeatCard>
                       compact: tinyCard,
                       label: '+30',
                       semanticLabel: 'Add 30-second penalty',
-                      color: Colors.white,
+                      color: ink,
                       onTap: () => state.addPenaltyToSeat(seat),
                     ),
             ),
@@ -567,7 +472,7 @@ class _SeatCardState extends State<SeatCard>
         return Semantics(
           button: true,
           label:
-              '${isJammer ? 'Jammer' : 'Blocker'} seat ${isEmpty ? 'empty' : seat.skaterNumber}${pendingNumber == null ? '' : ' #$pendingNumber'}, $timeStr, $actionLabel$swapNote$bothNote',
+              '${isJammer ? 'Jammer' : 'Blocker'} seat ${isEmpty ? 'empty' : seat.skaterNumber}${pendingNumber == null ? '' : ' #$pendingNumber'}, $timeStr, $actionLabel$swapNote$pendingNote$bothNote',
           child: Stack(
             children: [
               // The header is its own edge-to-edge region. It never shares
@@ -581,13 +486,23 @@ class _SeatCardState extends State<SeatCard>
                   roleLabel: isJammer ? 'J' : 'B',
                   numberLabel: '#${shownNumber ?? '?'}',
                   onTap: () => _onNumberTap(state),
-                  teamInfo: teamInfo,
-                  dimmed: isEmpty,
+                  teamName: teamName,
+                  ink: ink,
                   compact: tinyCard,
                   penaltyOnLeft: widget.penaltyOnLeft != false,
                   singleColumn: widget.penaltyOnLeft == null,
                   pairedPenaltyControls: hasSecondPenalty,
                   penaltyControls: headerPenaltyControls,
+                ),
+              ),
+              Positioned.fill(
+                top: headerHeight + 6,
+                left: 6,
+                right: 6,
+                bottom: 6,
+                child: _ClockPlate(
+                  stateColor: stateColor,
+                  bothJammers: showBothJammers,
                 ),
               ),
               Positioned.fill(
@@ -608,8 +523,17 @@ class _SeatCardState extends State<SeatCard>
                     children: [
                       if (showBothJammers)
                         Flexible(
-                          child: _BothJammersTag(
+                          child: _JammerTag(
                             label: bothJammersLabel(bothReason),
+                            color: bothJammersColor,
+                            fontSize: footerFontSize,
+                          ),
+                        )
+                      else if (pendingLabel != null)
+                        Flexible(
+                          child: _JammerTag(
+                            label: pendingLabel,
+                            color: pendingSwapColor,
                             fontSize: footerFontSize,
                           ),
                         )
@@ -634,8 +558,43 @@ class _SeatCardState extends State<SeatCard>
   }
 }
 
+/// The dark panel behind a seat's clock, tinted by the seat's state.
+class _ClockPlate extends StatelessWidget {
+  final Color stateColor;
+  final bool bothJammers;
+
+  const _ClockPlate({required this.stateColor, required this.bothJammers});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: clockPlateColor,
+        gradient: RadialGradient(
+          colors: [
+            Color.alphaBlend(
+              stateColor.withValues(alpha: 0.28),
+              clockPlateColor,
+            ),
+            clockPlateColor,
+          ],
+          radius: 0.82,
+        ),
+        // Steady, not pulsing: pulsing means "act now" (stand, release).
+        border: bothJammers
+            ? Border.all(color: bothJammersColor, width: 5)
+            : null,
+        borderRadius: BorderRadius.circular(6),
+      ),
+    );
+  }
+}
+
 /// Magenta used for every "both jammers in the box" indicator.
 const bothJammersColor = Color(0xFFFF2BD6);
+
+/// Used for every "jammer swap waiting for the jam to start" indicator.
+const pendingSwapColor = Color(0xFFB45309);
 
 /// Small bottom-right note on the released jammer's card after a §4.4 swap:
 /// how long they sat, which is the time the other jammer now owes.
@@ -685,13 +644,23 @@ String bothJammersLabel(JammerBoxReason reason) => switch (reason) {
   JammerBoxReason.inBox => 'IN BOX',
 };
 
-/// Bottom-left pill on both jammer cards while both jammers are serving time
-/// at once, saying why this jammer is sitting.
-class _BothJammersTag extends StatelessWidget {
+/// Card tag saying what a pending swap means for the jammer it leaves with
+/// [time] once the next jam starts.
+String pendingSwapLabel(Duration time) =>
+    time <= Duration.zero ? 'OUT AT JAM START' : 'SWAP AT JAM START';
+
+/// Bottom-left pill on both jammer cards while both jammers are in the box,
+/// saying why this jammer is sitting or what a pending swap will do.
+class _JammerTag extends StatelessWidget {
   final String label;
+  final Color color;
   final double fontSize;
 
-  const _BothJammersTag({required this.label, required this.fontSize});
+  const _JammerTag({
+    required this.label,
+    required this.color,
+    required this.fontSize,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -704,7 +673,7 @@ class _BothJammersTag extends StatelessWidget {
           vertical: fontSize * 0.12,
         ),
         decoration: BoxDecoration(
-          color: bothJammersColor,
+          color: color,
           borderRadius: BorderRadius.circular(fontSize),
         ),
         child: Text(
@@ -727,8 +696,8 @@ class _SeatHeader extends StatelessWidget {
   final String roleLabel;
   final String numberLabel;
   final VoidCallback onTap;
-  final TeamInfo teamInfo;
-  final bool dimmed;
+  final String teamName;
+  final Color ink;
   final bool compact;
   final bool penaltyOnLeft;
   final bool singleColumn;
@@ -739,8 +708,8 @@ class _SeatHeader extends StatelessWidget {
     required this.roleLabel,
     required this.numberLabel,
     required this.onTap,
-    required this.teamInfo,
-    required this.dimmed,
+    required this.teamName,
+    required this.ink,
     required this.compact,
     required this.penaltyOnLeft,
     required this.singleColumn,
@@ -750,15 +719,7 @@ class _SeatHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = teamInfo.fgColor.computeLuminance() < 0.22
-        ? Colors.white
-        : teamInfo.fgColor;
-    final fillColor = Color.lerp(
-      const Color(0xFF171A1D),
-      teamInfo.bgColor,
-      dimmed ? 0.12 : 0.22,
-    )!;
-    final dividerColor = foreground.withValues(alpha: dimmed ? 0.28 : 0.5);
+    final dividerColor = ink.withValues(alpha: 0.35);
     final penaltySection = singleColumn
         ? SizedBox(
             width: compact
@@ -773,8 +734,8 @@ class _SeatHeader extends StatelessWidget {
         roleLabel: roleLabel,
         numberLabel: numberLabel,
         onTap: onTap,
-        teamInfo: teamInfo,
-        dimmed: dimmed,
+        teamName: teamName,
+        ink: ink,
         compact: compact,
         condensed: pairedPenaltyControls,
       ),
@@ -787,8 +748,8 @@ class _SeatHeader extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: fillColor,
-        border: Border(bottom: BorderSide(color: dividerColor, width: 3)),
+        color: ink.withValues(alpha: 0.08),
+        border: Border(bottom: BorderSide(color: dividerColor, width: 2)),
       ),
       child: Row(
         children: penaltyOnLeft
@@ -803,8 +764,8 @@ class _SeatAssignmentBar extends StatelessWidget {
   final String roleLabel;
   final String numberLabel;
   final VoidCallback onTap;
-  final TeamInfo teamInfo;
-  final bool dimmed;
+  final String teamName;
+  final Color ink;
   final bool compact;
   final bool condensed;
 
@@ -812,16 +773,19 @@ class _SeatAssignmentBar extends StatelessWidget {
     required this.roleLabel,
     required this.numberLabel,
     required this.onTap,
-    required this.teamInfo,
-    required this.dimmed,
+    required this.teamName,
+    required this.ink,
     required this.compact,
     required this.condensed,
   });
 
   @override
   Widget build(BuildContext context) {
-    final useLightText = teamInfo.fgColor.computeLuminance() < 0.22;
-    final foreground = useLightText ? Colors.white : teamInfo.fgColor;
+    final numberSize = compact
+        ? 14.0
+        : condensed
+        ? 16.0
+        : 20.0;
     return Tooltip(
       message: 'Set player number',
       child: GestureDetector(
@@ -838,60 +802,72 @@ class _SeatAssignmentBar extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: FittedBox(
-                    alignment: Alignment.centerLeft,
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          roleLabel,
-                          style: AppTextStyles.clockLabel.copyWith(
-                            color: foreground.withValues(
-                              alpha: dimmed ? 0.72 : 1,
-                            ),
-                            fontSize: compact || condensed ? 16 : 21,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0,
-                            height: 1,
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: compact || condensed ? 3 : 9,
-                          ),
-                          child: Text(
-                            '·',
-                            style: AppTextStyles.clockLabel.copyWith(
-                              color: foreground.withValues(
-                                alpha: dimmed ? 0.45 : 0.7,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FittedBox(
+                        alignment: Alignment.centerLeft,
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              roleLabel,
+                              style: AppTextStyles.clockLabel.copyWith(
+                                color: ink,
+                                fontSize: numberSize,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0,
+                                height: 1,
                               ),
-                              fontSize: compact || condensed ? 16 : 21,
-                              fontWeight: FontWeight.w900,
                             ),
-                          ),
-                        ),
-                        Text(
-                          numberLabel,
-                          maxLines: 1,
-                          style: AppTextStyles.skaterNumber.copyWith(
-                            fontSize: compact || condensed ? 16 : 21,
-                            color: foreground.withValues(
-                              alpha: dimmed ? 0.72 : 1,
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: compact || condensed ? 3 : 9,
+                              ),
+                              child: Text(
+                                '·',
+                                style: AppTextStyles.clockLabel.copyWith(
+                                  color: ink,
+                                  fontSize: numberSize,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
                             ),
-                            letterSpacing: 0,
-                            height: 1,
-                          ),
+                            Text(
+                              numberLabel,
+                              maxLines: 1,
+                              style: AppTextStyles.skaterNumber.copyWith(
+                                fontSize: numberSize,
+                                color: ink,
+                                letterSpacing: 0,
+                                height: 1,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      Text(
+                        teamName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.clockLabel.copyWith(
+                          color: ink,
+                          fontSize: compact ? 10 : 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0,
+                          height: 1.15,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 SizedBox(width: compact || condensed ? 2 : 6),
                 Icon(
                   Icons.edit_rounded,
                   size: compact || condensed ? 12 : 16,
-                  color: foreground.withValues(alpha: dimmed ? 0.5 : 0.8),
+                  color: ink,
                 ),
               ],
             ),
@@ -952,7 +928,7 @@ class _HeaderPenaltyButton extends StatelessWidget {
 }
 
 /// Bottom sheet for fine-tuning a seat's timer and releasing the skater.
-/// The timer display is frozen at the value when the sheet opened.
+/// Shows the change the buttons add up to, which APPLY adds to the timer.
 class _SeatAdjustSheet extends StatefulWidget {
   final SkaterSeat seat;
   final PenaltyBoxState state;
@@ -964,24 +940,53 @@ class _SeatAdjustSheet extends StatefulWidget {
 }
 
 class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
-  late Duration _displayTime;
+  // Changes waiting for APPLY, kept apart from the timer: it goes on running
+  // while the sheet is open, and that time must still count.
+  //
+  // Penalties added (or, below zero, removed) with ±30s, which do just what
+  // the card's +30 and −30 buttons do.
+  int _penalties = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _displayTime = widget.seat.timeRemaining;
-  }
+  // Time added or taken off with ±1s, after the penalty changes.
+  Duration _change = Duration.zero;
 
-  void _adjust(int seconds) {
-    setState(() {
-      final next = _displayTime + Duration(seconds: seconds);
-      _displayTime = next < Duration.zero ? Duration.zero : next;
-    });
-  }
+  static const _penalty = Duration(seconds: 30);
 
-  void _done(BuildContext context) {
-    final delta = _displayTime - widget.seat.timeRemaining;
-    if (delta != Duration.zero) widget.state.adjustTime(widget.seat, delta);
+  static Duration _atLeastZero(Duration d) => d.isNegative ? Duration.zero : d;
+
+  // The timer after the penalty changes. Taking off a penalty never takes it
+  // below zero, as on the card.
+  Duration get _timeAfterPenalties =>
+      _atLeastZero(widget.seat.timeRemaining + _penalty * _penalties);
+
+  /// How far APPLY would move the timer right now.
+  Duration get _totalChange =>
+      _atLeastZero(_timeAfterPenalties + _change) - widget.seat.timeRemaining;
+
+  bool get _canRemovePenalty => widget.seat.penaltyCount + _penalties > 1;
+
+  void _changePenalties(int by) => setState(() => _penalties += by);
+
+  void _adjust(int seconds) => setState(() {
+    final next = _atLeastZero(
+      _timeAfterPenalties + _change + Duration(seconds: seconds),
+    );
+    _change = next - _timeAfterPenalties;
+  });
+
+  void _apply(BuildContext context) {
+    final seat = widget.seat;
+    final state = widget.state;
+    // The skater may have been released at a jam start in the meantime.
+    if (seat.isOccupied) {
+      for (var i = 0; i < _penalties; i++) {
+        state.addPenaltyToSeat(seat);
+      }
+      for (var i = 0; i > _penalties; i--) {
+        state.removePenaltyFromSeat(seat);
+      }
+      if (_change != Duration.zero) state.adjustTime(seat, _change);
+    }
     Navigator.of(context).pop();
   }
 
@@ -1030,27 +1035,45 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
           ),
           const SizedBox(height: 20),
 
-          // Timer display with ±30s and ±1s controls
+          // ±30s and ±1s controls around the change APPLY will make
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Column(
                 children: [
-                  _SheetAdjustButton(label: '−30s', onTap: () => _adjust(-30)),
+                  _SheetAdjustButton(
+                    label: '−30s',
+                    // Like the card's −30, only while serving more than one.
+                    onTap: _canRemovePenalty
+                        ? () => _changePenalties(-1)
+                        : null,
+                  ),
                   const SizedBox(height: 6),
                   _SheetAdjustButton(label: '−1s', onTap: () => _adjust(-1)),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  formatPenaltyTime(_displayTime),
-                  style: AppTextStyles.clockTimeSmall.copyWith(fontSize: 48),
+              // Shrinks rather than crowding the buttons on a narrow phone.
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      formatTimeChange(_totalChange),
+                      key: const ValueKey('pending-time-change'),
+                      style: AppTextStyles.clockTimeSmall.copyWith(
+                        fontSize: 40,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Column(
                 children: [
-                  _SheetAdjustButton(label: '+30s', onTap: () => _adjust(30)),
+                  _SheetAdjustButton(
+                    label: '+30s',
+                    onTap: () => _changePenalties(1),
+                  ),
                   const SizedBox(height: 6),
                   _SheetAdjustButton(label: '+1s', onTap: () => _adjust(1)),
                 ],
@@ -1063,7 +1086,7 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () => _done(context),
+              onPressed: () => _apply(context),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white.withValues(alpha: 0.1),
                 foregroundColor: Colors.white,
@@ -1072,7 +1095,7 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
                 ),
               ),
               child: Text(
-                'DONE',
+                'APPLY',
                 style: AppTextStyles.buttonText.copyWith(fontSize: 15),
               ),
             ),
@@ -1103,29 +1126,45 @@ class _SeatAdjustSheetState extends State<_SeatAdjustSheet> {
   }
 }
 
+/// A change to a timer in whole seconds, signed, such as "−30s".
+String formatTimeChange(Duration change) {
+  final seconds = (change.inMilliseconds / 1000).round();
+  return seconds == 0 ? '0s' : '${seconds < 0 ? '−' : '+'}${seconds.abs()}s';
+}
+
 class _SheetAdjustButton extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
+
+  /// Null disables the button.
+  final VoidCallback? onTap;
 
   const _SheetAdjustButton({required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
-          border: Border.all(color: Colors.white24),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          label,
-          style: AppTextStyles.clockLabel.copyWith(
-            color: Colors.white70,
-            fontSize: 16,
-            letterSpacing: 0.5,
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.3,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              border: Border.all(color: Colors.white24),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              style: AppTextStyles.clockLabel.copyWith(
+                color: Colors.white70,
+                fontSize: 16,
+                letterSpacing: 0.5,
+              ),
+            ),
           ),
         ),
       ),

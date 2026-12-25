@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
 import 'package:jam_ready/services/remote_penalty_engine.dart';
+import 'package:jam_ready/styles/team_colors.dart';
 
 import 'utilities/remote_engine_test_helpers.dart';
 import 'utilities/scoreboard_operator_client.dart';
@@ -90,6 +91,251 @@ void main() {
       );
     },
   );
+
+  test('history gets jam numbers and the period clock', () async {
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    await waitUntil(
+      () => !state.jamRunning && state.history.current == null,
+      label: 'new game is between jams with no history',
+    );
+    await clockAction(operatorClient.stopJam);
+    final seat = state.team1Blocker1;
+    state.seatSkater(
+      seat: seat,
+      number: '42',
+      position: SkaterPosition.blocker,
+    );
+    final trip = state.history.current!.trips.single;
+    expect(trip.betweenJams, isTrue);
+    expect(trip.jam, isNull);
+    expect(trip.inClock, isNotNull);
+
+    log('action: startJam');
+    await clockAction(operatorClient.startJam);
+    await waitUntil(
+      () => trip.jam == (period: 1, jam: 1),
+      label: 'the trip is listed under the jam that started',
+    );
+    await Future.delayed(const Duration(seconds: 5));
+    state.clearSeat(seat);
+    expect(trip.outClock, lessThan(trip.inClock!));
+    expect(trip.outJam, (period: 1, jam: 1));
+    await clockAction(operatorClient.stopJam);
+  });
+
+  test('team names use the operator name where there is one', () async {
+    operatorClient.prepareTeam('Box - Salt', [], operatorName: 'Salt');
+    operatorClient.prepareTeam('Box - Pepper', []);
+    operatorClient.prepareTeam('Box - Sugar', []);
+    Future<void> waitForNames(String team1, String team2) => waitUntil(
+      () => state.team1.name == team1 && state.team2.name == team2,
+      label: 'team names are $team1 and $team2',
+    );
+
+    await operatorClient.startNewGame(
+      team1: 'Box - Salt',
+      team2: 'Box - Pepper',
+    );
+    await waitForNames('Salt', 'Box - Pepper');
+
+    log('action: start a game whose teams have the names swapped around');
+    await operatorClient.startNewGame(
+      team1: 'Box - Pepper',
+      team2: 'Box - Salt',
+    );
+    await waitForNames('Box - Pepper', 'Salt');
+
+    log('action: change to a game without operator names while disconnected');
+    engine.disconnect();
+    await operatorClient.startNewGame(
+      team1: 'Box - Pepper',
+      team2: 'Box - Sugar',
+    );
+    await engine.reconnect();
+    await waitForNames('Box - Pepper', 'Box - Sugar');
+
+    log('action: set and remove operator names during the game');
+    // CRG saves these to the team too, so they affect its later games.
+    const team = 'ScoreBoard.CurrentGame.Team';
+    operatorClient.setValue('$team(1).AlternateName(operator)', 'Pepper');
+    await waitForNames('Pepper', 'Box - Sugar');
+    operatorClient.setValue('$team(1).AlternateName(operator)', null);
+    await waitForNames('Box - Pepper', 'Box - Sugar');
+  });
+
+  test('team colors come from the best set the scoreboard has', () async {
+    // The colors CRG's own screens use, least preferred first.
+    const colors = {
+      'scoreboard.glow': 0xFF111111,
+      'scoreboard.bg': 0xFF222222,
+      'operator.bg': 0xFF333333,
+      'penalty.bg': 0xFF444444,
+      'plt.bg': 0xFF555555,
+    };
+    Future<void> waitForColor(int color, String label) =>
+        waitUntil(() => state.jerseyColor(1).toARGB32() == color, label: label);
+    void setColor(String id, String? color) => operatorClient.setValue(
+      'ScoreBoard.CurrentGame.Team(1).Color($id)',
+      color,
+    );
+
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    for (final MapEntry(key: id, value: color) in colors.entries) {
+      log('action: set $id');
+      setColor(id, '#${color.toRadixString(16).substring(2)}');
+      await waitForColor(color, '$id is used');
+    }
+
+    log('action: remove every color');
+    for (final id in colors.keys) {
+      setColor(id, null);
+    }
+    await waitForColor(neutralTeamColor.toARGB32(), 'no color is left');
+  });
+
+  test('the number list only holds the current game', () async {
+    // Skater IDs are unique per game, unlike the IDs reused by other tests.
+    const firstId = 'cccccccc-1111-2222-3333-444444444444';
+    const removedId = 'cccccccc-1111-2222-3333-555555555555';
+    const secondId = 'cccccccc-1111-2222-3333-666666666666';
+
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    operatorClient.addSkater(1, firstId, '17');
+    operatorClient.addSkater(1, removedId, '18');
+    await waitUntil(
+      () => state.knownNumbers(1).join(',') == '17,18',
+      label: 'only the first game roster is listed',
+    );
+    operatorClient.setValue(
+      'ScoreBoard.CurrentGame.Team(1).Skater($removedId)',
+      null,
+    );
+    await waitUntil(
+      () => state.knownNumbers(1).join(',') == '17',
+      label: 'a skater removed from the roster leaves the list',
+    );
+    state.setSkaterNumber(state.team1Blocker1, '77');
+    expect(state.knownNumbers(1), ['17', '77']);
+
+    log('action: reconnect during the same game');
+    await engine.reconnect();
+    await waitUntil(
+      () => state.connectionStatus == ConnectionStatus.connected,
+      label: 'penalty engine reconnects',
+    );
+    await Future.delayed(const Duration(seconds: 1));
+    expect(state.knownNumbers(1), ['17', '77']);
+
+    log('action: startNewGame');
+    await operatorClient.startNewGame();
+    await waitUntil(
+      () => state.knownNumbers(1).isEmpty,
+      label: 'the new game clears the list',
+    );
+    operatorClient.addSkater(1, secondId, '42');
+    await waitUntil(
+      () => state.knownNumbers(1).join(',') == '42',
+      label: 'only the second game roster is listed',
+    );
+  });
+
+  Future<void> waitForNumbers(
+    PenaltyBoxState state,
+    int team,
+    List<String> numbers,
+  ) => waitUntil(
+    () => state.knownNumbers(team).join(',') == numbers.join(','),
+    label: 'team $team number list is $numbers',
+  );
+
+  test('back-to-back games between the same teams relist their rosters, '
+      'without typed numbers', () async {
+    operatorClient.prepareTeam('numbers-home', ['10', '11']);
+    operatorClient.prepareTeam('numbers-away', ['20', '21']);
+
+    for (var game = 1; game <= 2; game++) {
+      log('action: startNewGame ($game)');
+      await operatorClient.startNewGame(
+        team1: 'numbers-home',
+        team2: 'numbers-away',
+      );
+      await waitForNumbers(state, 1, ['10', '11']);
+      await waitForNumbers(state, 2, ['20', '21']);
+
+      state.setSkaterNumber(state.team1Blocker1, '77');
+      state.setSkaterNumber(state.team2Blocker1, '88');
+      expect(state.knownNumbers(1), ['10', '11', '77']);
+      expect(state.knownNumbers(2), ['20', '21', '88']);
+    }
+  });
+
+  test(
+    'a game started while disconnected clears the list on reconnect',
+    () async {
+      operatorClient.prepareTeam('offline-one', ['10']);
+      operatorClient.prepareTeam('offline-two', ['42']);
+      await operatorClient.startNewGame(team1: 'offline-one');
+      await waitForNumbers(state, 1, ['10']);
+      state.setSkaterNumber(state.team1Blocker1, '77');
+
+      log('action: disconnect, then startNewGame');
+      engine.disconnect();
+      await operatorClient.startNewGame(team1: 'offline-two');
+      expect(
+        state.knownNumbers(1),
+        ['10', '77'],
+        reason:
+            'assumed to be the same game until the scoreboard says otherwise',
+      );
+
+      await engine.reconnect();
+      await waitForNumbers(state, 1, ['42']);
+    },
+  );
+
+  test('typed numbers survive an app restart only within their game', () async {
+    operatorClient.prepareTeam('restart-team', ['10']);
+    await operatorClient.startNewGame(team1: 'restart-team');
+    await waitForNumbers(state, 1, ['10']);
+    state.setSkaterNumber(state.team1Blocker1, '77');
+
+    Future<void> restartApp() async {
+      await engine.dispose();
+      state = PenaltyBoxState();
+      engine = RemotePenaltyEngine(state);
+      await engine.connect('ws://$host:$port');
+    }
+
+    log('action: restart during the same game');
+    await restartApp();
+    await waitForNumbers(state, 1, ['10', '77']);
+
+    log('action: restart into a new game');
+    await engine.dispose();
+    await operatorClient.startNewGame(team1: 'restart-team');
+    await restartApp();
+    await waitForNumbers(state, 1, ['10']);
+  });
+
+  test('flushing drops typed numbers but not the live roster', () async {
+    operatorClient.prepareTeam('flush-team', ['10']);
+    await operatorClient.startNewGame(team1: 'flush-team');
+    await waitForNumbers(state, 1, ['10']);
+    state.setSkaterNumber(state.team1Blocker1, '77');
+
+    state.flushNumbers(1);
+    expect(state.knownNumbers(1), ['10']);
+
+    log('action: flush while disconnected, then reconnect');
+    engine.disconnect();
+    state.flushNumbers(1);
+    expect(state.knownNumbers(1), isEmpty);
+    await engine.reconnect();
+    await waitForNumbers(state, 1, ['10']);
+  });
 
   test('the jam clock running out leaves the penalty timers running', () async {
     log('action: startNewGame');
@@ -544,4 +790,63 @@ void main() {
     expect(team1.isOccupied, isTrue);
     expect(team1.timeRemaining, greaterThan(Duration.zero));
   });
+
+  // §4.4.2: a swap can't happen between jams, so a jammer arriving then swaps
+  // when CRG starts the next jam. Real time passes during each CRG round trip,
+  // so times are compared with what was left when the jam ended.
+  for (final (first, second) in const [(1, 2), (2, 1)]) {
+    test('team $second jammer arriving between remote jams swaps with the '
+        'sitting team $first jammer at jam start', () async {
+      log('action: startNewGame, then jam 1');
+      await operatorClient.startNewGame();
+      await waitUntil(
+        () => !state.jamRunning && state.seats.every((s) => s.isEmpty),
+        label: 'remote game is between jams with an empty box',
+      );
+      await clockAction(operatorClient.stopJam);
+      await clockAction(operatorClient.startJam);
+      await waitUntil(() => state.jamRunning, label: 'jam 1 starts');
+
+      final sitting = state.jammerSeat(first);
+      final arriving = state.jammerSeat(second);
+      state.startSeatAnonymously(sitting);
+      state.tick(const Duration(seconds: 12));
+
+      log('action: stopJam (end jam 1) with the first jammer serving');
+      await clockAction(operatorClient.stopJam);
+      await waitUntil(() => !state.jamRunning, label: 'jam 1 ends');
+      final served = const Duration(seconds: 30) - sitting.timeRemaining;
+      expect(served, greaterThanOrEqualTo(const Duration(seconds: 12)));
+      expect(served, lessThan(const Duration(seconds: 30)));
+
+      log('second jammer reports to the box between jams');
+      state.startSeatAnonymously(arriving);
+      await Future.delayed(const Duration(seconds: 2));
+      expect(state.swapTimeAtJamStart(sitting), Duration.zero);
+      expect(state.swapTimeAtJamStart(arriving), served);
+      expect(state.displayState(sitting), SeatState.standing);
+      expect(state.displayState(arriving), SeatState.paused);
+      expect(state.bothJammersSitting, isFalse);
+
+      log('action: startJam (jam 2)');
+      await clockAction(operatorClient.startJam);
+      await waitUntil(() => state.jamRunning, label: 'jam 2 starts');
+      expect(sitting.isOccupied, isTrue);
+      expect(sitting.timeRemaining, Duration.zero);
+      expect(sitting.state, SeatState.done, reason: 'told to leave at once');
+      expect(state.swapSatTime(first), served);
+      expect(arriving.isRunning, isTrue);
+      expect(arriving.timeRemaining, lessThanOrEqualTo(served));
+      expect(
+        arriving.timeRemaining,
+        greaterThan(served - const Duration(seconds: 5)),
+      );
+      expect(state.jammerSwapPending, isFalse);
+
+      state.clearSeat(sitting);
+      state.tick(arriving.timeRemaining);
+      expect(arriving.state, SeatState.done);
+      await clockAction(operatorClient.stopJam);
+    });
+  }
 }

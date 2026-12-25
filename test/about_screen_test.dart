@@ -8,30 +8,23 @@ import 'package:jam_ready/screens/app_home_screen.dart';
 
 void main() {
   group('formatAppVersion', () {
-    test('includes build number for non-release builds', () {
-      expect(formatAppVersion('2.0.0', '8', isRelease: false), '2.0.0+8');
-    });
-
-    test('omits build number for release builds', () {
-      expect(formatAppVersion('2.0.0', '8', isRelease: true), '2.0.0');
+    test('includes the build number', () {
+      expect(formatAppVersion('2.0.0', '8'), '2.0.0 (8)');
     });
 
     test('omits empty build number', () {
-      expect(formatAppVersion('1.2.0', '', isRelease: false), '1.2.0');
+      expect(formatAppVersion('1.2.0', ''), '1.2.0');
     });
 
     test('shows the release tag without its leading v', () {
       expect(
-        formatAppVersion('2.0.0', '9', isRelease: true, tag: 'v2.0.0-beta3'),
+        formatAppVersion('2.0.0', '9', tag: 'v2.0.0-beta3'),
         '2.0.0-beta3',
       );
     });
 
     test('shows a stable release tag as the plain version', () {
-      expect(
-        formatAppVersion('2.0.0', '10', isRelease: true, tag: 'v2.0.0'),
-        '2.0.0',
-      );
+      expect(formatAppVersion('2.0.0', '10', tag: 'v2.0.0'), '2.0.0');
     });
   });
 
@@ -49,7 +42,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AboutScreen), findsOneWidget);
-    expect(find.text('2.0.0+8'), findsOneWidget);
+    expect(find.text('2.0.0 (8)'), findsOneWidget);
     expect(find.text(developerCredit), findsOneWidget);
     expect(find.text(contactEmail), findsOneWidget);
   });
@@ -75,10 +68,10 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: AboutScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2.0.0+8'));
+    await tester.tap(find.text('2.0.0 (8)'));
     await tester.pump();
 
-    expect(copied, '2.0.0+8');
-    expect(find.text('Copied version 2.0.0+8'), findsOneWidget);
+    expect(copied, '2.0.0 (8)');
+    expect(find.text('Copied version 2.0.0 (8)'), findsOneWidget);
   });
 }

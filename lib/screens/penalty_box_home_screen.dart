@@ -1,16 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/server_address_prefs.dart';
+import '../models/box_history.dart';
 import '../models/penalty_box_state.dart';
 import '../models/skater_seat.dart';
+import '../services/box_history_store.dart';
 import '../services/local_penalty_engine.dart';
 import '../services/penalty_alerts.dart';
 import '../services/penalty_engine.dart';
 import '../services/remote_penalty_engine.dart';
 import '../styles/background.dart';
 import '../styles/text_styles.dart';
+import 'box_timer/box_history_screen.dart';
 import 'box_timer/timer_view_host.dart';
 import 'home/qr_scanner_screen.dart';
 import 'home/role_selector.dart';
@@ -182,6 +186,19 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
     }
   }
 
+  /// Shows the history of the game in progress, else of saved games.
+  Future<void> _openHistory() async {
+    final live = _previewState;
+    final history = live?.history ?? BoxHistory();
+    if (live == null) await BoxHistoryStore.attach(history);
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => BoxHistoryScreen(history: history, liveState: live),
+      ),
+    );
+  }
+
   Future<void> _scanQRCode() async {
     final result = await Navigator.of(
       context,
@@ -237,6 +254,15 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
                   onPressed: _resetConnection,
                 )
               : null,
+          actions: [
+            TextButton.icon(
+              onPressed: _isLoading ? null : _openHistory,
+              icon: const Icon(Icons.history),
+              label: const Text('HISTORY'),
+              style: TextButton.styleFrom(foregroundColor: Colors.white70),
+            ),
+            const SizedBox(width: 8),
+          ],
           flexibleSpace: Align(
             alignment: Alignment.bottomCenter,
             child: Container(
@@ -296,6 +322,12 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
 
                   TextFormField(
                     controller: _hostController,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                    ],
                     style: const TextStyle(color: Colors.white),
                     decoration: _inputDecoration(
                       'Host / IP Address',
@@ -439,8 +471,8 @@ class _PenaltyBoxHomeScreenState extends State<PenaltyBoxHomeScreen> {
                                     preview.team2.name,
                                     'Pepper',
                                   ),
-                                  team1Color: preview.team1.color,
-                                  team2Color: preview.team2.color,
+                                  team1Color: preview.jerseyColor(1),
+                                  team2Color: preview.jerseyColor(2),
                                   onTap: _startGame,
                                 ),
                               ),

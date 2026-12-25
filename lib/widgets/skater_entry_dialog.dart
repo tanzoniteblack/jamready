@@ -4,6 +4,8 @@ import '../models/skater_seat.dart';
 import '../styles/text_styles.dart';
 
 Set<String> _noneOnTrack() => const {};
+List<String> _noneKnown() => const [];
+bool _neverClear() => false;
 
 class SkaterEntryResult {
   final String number;
@@ -16,17 +18,23 @@ class SkaterEntryResult {
 /// grid first, where one tap on a number seats that skater; a keyboard button
 /// falls back to keyboard entry. Numbers in
 /// [onTrackNumbers] keep the team highlight; the rest are shown dimmed. The
-/// grid re-reads [onTrackNumbers] whenever [lineupChanges] notifies, so the
-/// highlight follows lineup updates while the picker is open.
+/// grid re-reads its numbers whenever [numberChanges] notifies, so it follows
+/// roster and lineup updates while the picker is open.
+/// While [canClearNumbers] is true, a button offers to empty the list, calling
+/// [onClearNumbers] once the user confirms.
+/// [submitLabel] names the button that accepts a typed number.
 /// Set [barrierDismissible] to true when the timer is already running.
 Future<SkaterEntryResult?> showSkaterEntryDialog(
   BuildContext context, {
   SkaterPosition initialPosition = SkaterPosition.blocker,
   String? teamName,
   bool barrierDismissible = false,
-  List<String> knownNumbers = const [],
+  List<String> Function() knownNumbers = _noneKnown,
   Set<String> Function() onTrackNumbers = _noneOnTrack,
-  Listenable? lineupChanges,
+  bool Function() canClearNumbers = _neverClear,
+  VoidCallback? onClearNumbers,
+  Listenable? numberChanges,
+  String submitLabel = 'SEAT SKATER',
 }) {
   return showDialog<SkaterEntryResult>(
     context: context,
@@ -36,7 +44,10 @@ Future<SkaterEntryResult?> showSkaterEntryDialog(
       teamName: teamName,
       knownNumbers: knownNumbers,
       onTrackNumbers: onTrackNumbers,
-      lineupChanges: lineupChanges,
+      canClearNumbers: canClearNumbers,
+      onClearNumbers: onClearNumbers,
+      numberChanges: numberChanges,
+      submitLabel: submitLabel,
     ),
   );
 }
@@ -44,16 +55,22 @@ Future<SkaterEntryResult?> showSkaterEntryDialog(
 class _SkaterEntryDialog extends StatefulWidget {
   final SkaterPosition initialPosition;
   final String? teamName;
-  final List<String> knownNumbers;
+  final List<String> Function() knownNumbers;
   final Set<String> Function() onTrackNumbers;
-  final Listenable? lineupChanges;
+  final bool Function() canClearNumbers;
+  final VoidCallback? onClearNumbers;
+  final Listenable? numberChanges;
+  final String submitLabel;
 
   const _SkaterEntryDialog({
     required this.initialPosition,
     this.teamName,
     required this.knownNumbers,
     required this.onTrackNumbers,
-    this.lineupChanges,
+    required this.canClearNumbers,
+    this.onClearNumbers,
+    this.numberChanges,
+    required this.submitLabel,
   });
 
   @override
@@ -67,7 +84,7 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
   @override
   void initState() {
     super.initState();
-    _keyboardMode = widget.knownNumbers.isEmpty;
+    _keyboardMode = widget.knownNumbers().isEmpty;
   }
 
   @override
@@ -85,8 +102,42 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
 
   void _submitFromField() => _submitNumber(_controller.text.trim());
 
+  Future<void> _confirmClear() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1C21),
+        title: const Text('Clear numbers?'),
+        content: const Text(
+          'This empties the number list for this team. Numbers on the '
+          "connected scoreboard's roster stay, and penalty timers are not "
+          'affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('KEEP'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+            child: const Text('CLEAR'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    widget.onClearNumbers?.call();
+    setState(() => _keyboardMode = widget.knownNumbers().isEmpty);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.numberChanges ?? Listenable.merge(const []),
+    builder: (context, _) => _buildDialog(context),
+  );
+
+  Widget _buildDialog(BuildContext context) {
     return Dialog(
       backgroundColor: const Color(0xFF1A1C21),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -112,7 +163,7 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
                   ),
                 ),
                 // Back to the number grid; the grid itself has a keyboard chip.
-                if (_keyboardMode && widget.knownNumbers.isNotEmpty)
+                if (_keyboardMode && widget.knownNumbers().isNotEmpty)
                   GestureDetector(
                     onTap: () => setState(() => _keyboardMode = false),
                     child: const Icon(
@@ -126,7 +177,12 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
             const SizedBox(height: 16),
 
             // Number input — grid or keyboard
-            _keyboardMode ? _buildKeyboard() : _buildGrid(),
+            // Scrolls when a long list doesn't fit; the buttons stay put.
+            Flexible(
+              child: SingleChildScrollView(
+                child: _keyboardMode ? _buildKeyboard() : _buildGrid(),
+              ),
+            ),
 
             const SizedBox(height: 16),
 
@@ -147,6 +203,22 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
                     ),
                   ),
                 ),
+                if (!_keyboardMode && widget.canClearNumbers())
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: TextButton(
+                        onPressed: _confirmClear,
+                        child: Text(
+                          'CLEAR LIST',
+                          style: AppTextStyles.buttonText.copyWith(
+                            color: Colors.redAccent,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 // The grid seats on tap; only typed numbers need a button.
                 if (_keyboardMode) ...[
                   const SizedBox(width: 10),
@@ -163,7 +235,7 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
                           ),
                         ),
                         child: Text(
-                          'SEAT SKATER',
+                          widget.submitLabel,
                           style: AppTextStyles.buttonText.copyWith(
                             fontSize: 15,
                           ),
@@ -215,13 +287,9 @@ class _SkaterEntryDialogState extends State<_SkaterEntryDialog> {
     );
   }
 
-  Widget _buildGrid() => ListenableBuilder(
-    listenable: widget.lineupChanges ?? Listenable.merge(const []),
-    builder: (_, _) => _buildGridWith(widget.onTrackNumbers()),
-  );
-
-  Widget _buildGridWith(Set<String> onTrack) {
-    final numbers = [...widget.knownNumbers]..sort();
+  Widget _buildGrid() {
+    final onTrack = widget.onTrackNumbers();
+    final numbers = [...widget.knownNumbers()]..sort();
 
     return Wrap(
       spacing: 12,

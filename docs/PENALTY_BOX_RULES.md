@@ -41,6 +41,9 @@ This is the most complex penalty box rule. When **both jammers are in the penalt
 
 4. **Between jams**: If a jammer's time expires exactly at jam end, they are released at the **start** of the next jam (§4.2.5 applies). Their clock resets to zero but they stay seated until the whistle.
 
+5. **Second jammer arrives between jams**: a swap cannot happen between jams, so it takes effect at the **start** of the next jam (see `Jammer-Swaps-Visualised.pdf`). The sitting jammer is told to stand, and leaves as soon as the jam starts; the arriving jammer then serves only the time the sitting jammer had already served. If both jammers sat between the same two jams, both are released when the jam starts.
+   - JamBox shows the coming swap on the jammer cards and the jammers-only banner, and recalculates it if a seat is cleared or corrected before the jam starts.
+
 ### 4.5 — Penalty Notation (for record-keeping)
 
 Each penalty is logged with: skater number, period, jam number, and penalty code. The penalty box manager (PBM) role records entries; the head NSO reconciles with the scorekeeper. Penalty codes are standardized abbreviations (e.g., `B` = back block, `C` = cut track, `X` = expulsion).

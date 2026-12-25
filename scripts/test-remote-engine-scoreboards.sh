@@ -26,6 +26,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/scoreboard-test-runner.sh"
+scoreboard_prevent_sleep
 
 VERSIONS=()
 HOST="127.0.0.1"

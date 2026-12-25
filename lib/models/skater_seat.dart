@@ -50,7 +50,8 @@ class SkaterSeat {
   bool isRunning;
   bool isInQueue;
 
-  // Whether this skater arrived between jams (affects jammer sync logic)
+  // Whether this skater arrived between jams (a jammer swap
+  // then waits for the next jam to start)
   bool arrivedBetweenJams;
 
   // Total penalties being served in this box trip; used for §4.4 jammer sync math

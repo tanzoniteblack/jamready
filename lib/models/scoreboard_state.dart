@@ -193,8 +193,9 @@ class ScoreboardState extends ChangeNotifier {
         case 'Name':
           team.name = value.toString();
           break;
-        case 'AlternateName(Operator)':
-          team.alternateName = value.toString();
+        case 'AlternateName(operator)':
+          // CRG sends null when the name is removed.
+          team.alternateName = value?.toString() ?? '';
           break;
         case 'Score':
           team.score = value as int;

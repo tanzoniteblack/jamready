@@ -13,9 +13,7 @@ class TeamSidesHeader extends StatelessWidget {
     final info = state.teamInfo(teamIndex);
     return buildTeamHeader(
       info.name,
-      info.fgColor,
-      info.bgColor,
-      info.glowColor,
+      state.jerseyColor(teamIndex),
       alignRight: alignRight,
     );
   }

@@ -6,6 +6,7 @@ import 'package:jam_ready/models/penalty_box_state.dart';
 import 'package:jam_ready/models/skater_seat.dart';
 import 'package:jam_ready/screens/box_timer/jam_status_bar.dart';
 import 'package:jam_ready/screens/box_timer/pbm_screen.dart';
+import 'package:jam_ready/screens/box_timer/team_sides_header.dart';
 import 'package:jam_ready/services/local_penalty_engine.dart';
 import 'package:jam_ready/widgets/seat_card.dart';
 
@@ -75,10 +76,15 @@ void main() {
   ) async {
     final state = await pumpPbm(tester, const Size(844, 390));
     double x(Finder finder) => tester.getCenter(finder).dx;
+    // The cards show the names too.
+    Finder headerName(String name) => find.descendant(
+      of: find.byType(TeamSidesHeader),
+      matching: find.text(name),
+    );
 
     expect(
-      x(find.text(state.team1.name)),
-      lessThan(x(find.text(state.team2.name))),
+      x(headerName(state.team1.name)),
+      lessThan(x(headerName(state.team2.name))),
     );
     expect(x(seatCard('t1j')), lessThan(x(seatCard('t2j'))));
 
@@ -86,8 +92,8 @@ void main() {
     await tester.pump();
 
     expect(
-      x(find.text(state.team1.name)),
-      greaterThan(x(find.text(state.team2.name))),
+      x(headerName(state.team1.name)),
+      greaterThan(x(headerName(state.team2.name))),
     );
     expect(x(seatCard('t1j')), greaterThan(x(seatCard('t2j'))));
   });

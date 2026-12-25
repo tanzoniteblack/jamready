@@ -11,6 +11,7 @@ import '../models/penalty_box_state.dart';
 import 'penalty_alerts.dart';
 import 'penalty_engine.dart';
 import 'local_penalty_engine.dart';
+import 'typed_number_store.dart';
 
 class _LongStringOutput extends LogOutput {
   @override
@@ -50,8 +51,13 @@ class RemotePenaltyEngine extends PenaltyEngine {
   static final _reTeamName = RegExp(
     r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Name$',
   );
+  static final _reTeamShortName = RegExp(
+    r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.AlternateName\(operator\)$',
+  );
   static final _reTeamColor = RegExp(
-    r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Color\((operator|penalty)\.(fg|bg|glow)\)$',
+    r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Color\('
+    '(${teamColorSources.join('|')})'
+    r'\.(fg|bg|glow)\)$',
   );
   static final _reSkaterNumber = RegExp(
     r'ScoreBoard\.CurrentGame\.Team\((\d)\)\.Skater\(([^)]+)\)\.RosterNumber$',
@@ -103,7 +109,57 @@ class RemotePenaltyEngine extends PenaltyEngine {
   /// Sets up the local engine. Runs once: reconnect attempts call this too,
   /// and re-initializing would restart the jam and reset the jam number.
   @override
-  Future<void> initialize() => _localInit ??= _localEngine.initialize();
+  Future<void> initialize() => _localInit ??= _initialize();
+
+  // Numbers saved by an earlier run, restored if its game is still current.
+  TypedNumbers? _savedNumbers;
+
+  Future<void> _initialize() async {
+    _savedNumbers = await TypedNumberStore.load();
+    _state.onTypedNumbersChanged = _saveTypedNumbers;
+    await _localEngine.initialize();
+  }
+
+  /// Typed numbers belong to a game, so they are only saved once it is known.
+  void _saveTypedNumbers() {
+    final gameId = _currentGameId;
+    if (gameId == null) return;
+    TypedNumberStore.save((
+      gameId: gameId,
+      byTeam: {
+        for (final t in const [1, 2]) t: _state.typedNumbers(t),
+      },
+    ));
+  }
+
+  void _onGameReported(String gameId) {
+    final previous = _currentGameId;
+    if (previous == gameId) return;
+    _currentGameId = gameId;
+
+    if (previous != null) {
+      _log.i('New remote game detected; clearing timers and skater numbers');
+      _state.clearTimersForNewGame();
+      _state.clearRemoteRosters();
+      _state.clearTypedNumbers();
+      for (final team in const [1, 2]) {
+        _state.pickJerseyColor(team, null);
+      }
+      _state.history.startGame(gameId);
+      return;
+    }
+
+    _state.history.startGame(gameId);
+    final saved = _savedNumbers;
+    if (saved != null && saved.gameId == gameId) {
+      for (final MapEntry(key: team, value: numbers) in saved.byTeam.entries) {
+        for (final number in numbers) {
+          _state.addTypedNumber(team, number);
+        }
+      }
+    }
+    _saveTypedNumbers();
+  }
 
   Future<void> connect(String url) async {
     if (_isConnected || _isConnecting) return;
@@ -190,23 +246,18 @@ class RemotePenaltyEngine extends PenaltyEngine {
       'ScoreBoard.CurrentGame.Clock(Jam).Number',
       // Period clock
       'ScoreBoard.CurrentGame.Clock(Period).Number',
+      'ScoreBoard.CurrentGame.Clock(Period).Time',
       // In-jam flag (more reliable than clock running for jam state)
       'ScoreBoard.CurrentGame.InJam',
       // Team names and colors
       'ScoreBoard.CurrentGame.Team(1).Name',
-      'ScoreBoard.CurrentGame.Team(1).Color(operator.fg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(operator.glow)',
-      'ScoreBoard.CurrentGame.Team(1).Color(penalty.fg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(penalty.bg)',
-      'ScoreBoard.CurrentGame.Team(1).Color(penalty.glow)',
+      'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)',
       'ScoreBoard.CurrentGame.Team(2).Name',
-      'ScoreBoard.CurrentGame.Team(2).Color(operator.fg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(operator.bg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(operator.glow)',
-      'ScoreBoard.CurrentGame.Team(2).Color(penalty.fg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(penalty.bg)',
-      'ScoreBoard.CurrentGame.Team(2).Color(penalty.glow)',
+      'ScoreBoard.CurrentGame.Team(2).AlternateName(operator)',
+      for (final team in const [1, 2])
+        for (final source in teamColorSources)
+          for (final channel in const ['fg', 'bg', 'glow'])
+            'ScoreBoard.CurrentGame.Team($team).Color($source.$channel)',
       // Roster (mainline CRG path)
       'Game.Team(1).Skater',
       'Game.Team(2).Skater',
@@ -227,6 +278,11 @@ class RemotePenaltyEngine extends PenaltyEngine {
       'ScoreBoard.CurrentGame.Period(*).Jam(*).TeamJam(*).Fielding(*).SkaterNumber',
       'ScoreBoard.CurrentGame.Team(*).Position(*).RosterNumber',
     ];
+
+    // Names removed while disconnected aren't mentioned in the new snapshot.
+    for (final team in const [1, 2]) {
+      _state.updateTeam(team, shortName: '');
+    }
 
     _log.d('Registering paths');
     _channel?.sink.add(jsonEncode({'action': 'Register', 'paths': paths}));
@@ -295,6 +351,11 @@ class RemotePenaltyEngine extends PenaltyEngine {
         continue;
       }
 
+      if (key == 'ScoreBoard.CurrentGame.Clock(Period).Time') {
+        delta.periodClockMs = _parseInt(value);
+        continue;
+      }
+
       final teamNameMatch = _reTeamName.firstMatch(key);
       if (teamNameMatch != null) {
         delta.teamNames[int.parse(teamNameMatch.group(1)!)] =
@@ -302,25 +363,32 @@ class RemotePenaltyEngine extends PenaltyEngine {
         continue;
       }
 
+      final teamShortNameMatch = _reTeamShortName.firstMatch(key);
+      if (teamShortNameMatch != null) {
+        // CRG sends null when the name is removed.
+        delta.teamShortNames[int.parse(teamShortNameMatch.group(1)!)] =
+            value?.toString() ?? '';
+        continue;
+      }
+
       final teamColorMatch = _reTeamColor.firstMatch(key);
       if (teamColorMatch != null) {
-        final color = _parseColor(value?.toString());
-        if (color != null) {
-          final t = int.parse(teamColorMatch.group(1)!);
-          final source = teamColorMatch.group(2)!;
-          final channel = teamColorMatch.group(3)!;
-          (delta.teamColors[t] ??= {})[(source, channel)] = color;
-        }
+        final t = int.parse(teamColorMatch.group(1)!);
+        final source = teamColorMatch.group(2)!;
+        final channel = teamColorMatch.group(3)!;
+        // CRG sends null when the color is removed.
+        (delta.teamColors[t] ??= {})[(source, channel)] = _parseColor(
+          value?.toString(),
+        );
         continue;
       }
 
       final skaterMatch = _reSkaterNumber.firstMatch(key);
       if (skaterMatch != null) {
         final t = int.parse(skaterMatch.group(1)!);
-        final number = value?.toString() ?? '';
-        if (number.isNotEmpty) {
-          (delta.rosterNumbers[t] ??= {})[skaterMatch.group(2)!] = number;
-        }
+        // CRG sends null when a skater is removed from the roster.
+        (delta.rosterNumbers[t] ??= {})[skaterMatch.group(2)!] =
+            value?.toString() ?? '';
         continue;
       }
 
@@ -384,14 +452,7 @@ class RemotePenaltyEngine extends PenaltyEngine {
     final jamWasRunning = _state.jamRunning;
 
     final gameId = delta.gameId;
-    if (gameId != null && gameId.isNotEmpty) {
-      if (_currentGameId != null && _currentGameId != gameId) {
-        _log.i('New remote game detected; clearing timers and roster mappings');
-        _state.clearTimersForNewGame();
-        _state.clearRemoteRosters();
-      }
-      _currentGameId = gameId;
-    }
+    if (gameId != null && gameId.isNotEmpty) _onGameReported(gameId);
 
     // The jam clock is only a fallback for scoreboards without InJam.
     if (delta.inJam != null) _inJamReported = true;
@@ -400,9 +461,15 @@ class RemotePenaltyEngine extends PenaltyEngine {
     if (jamRunning != null) _state.jamRunning = jamRunning;
     if (delta.jamNumber != null) _state.jamNumber = delta.jamNumber!;
     if (delta.periodNumber != null) _state.periodNumber = delta.periodNumber!;
+    if (delta.periodClockMs case final ms?) {
+      _state.periodClock = Duration(milliseconds: ms);
+    }
 
     for (final e in delta.teamNames.entries) {
       _state.updateTeam(e.key, name: e.value);
+    }
+    for (final e in delta.teamShortNames.entries) {
+      _state.updateTeam(e.key, shortName: e.value);
     }
     for (final e in delta.teamColors.entries) {
       e.value.forEach(
@@ -443,6 +510,8 @@ class RemotePenaltyEngine extends PenaltyEngine {
     } else if (jamWasRunning && !jamNowRunning) {
       _state.onJamEnd();
     }
+    // Also covers reconnecting mid-jam, and a jam number that arrives late.
+    if (_inJamReported) _state.recordRunningJam();
   }
 
   void _parseState(Map<String, dynamic> stateMap) {
@@ -593,11 +662,13 @@ class _WsDelta {
   bool? jamClockRunning;
   int? jamNumber;
   int? periodNumber;
+  int? periodClockMs;
   final Map<int, String> teamNames = {};
+  final Map<int, String> teamShortNames = {}; // empty if removed
   // team -> {(source, channel): color}, e.g. {1: {('operator','fg'): Color(...)}}
-  final Map<int, Map<(String, String), Color>> teamColors = {};
+  final Map<int, Map<(String, String), Color?>> teamColors = {};
   final Map<int, Map<String, String>> rosterNumbers =
-      {}; // team -> {uuid: number}
+      {}; // team -> {uuid: number (empty if removed)}
   final List<(int team, String uuid, String role)> skaterRoles = [];
   final Map<int, String?> lineupJammers = {}; // team -> uuid (null if empty)
   final List<(int team, Map<dynamic, dynamic> data)> legacyRosters = [];

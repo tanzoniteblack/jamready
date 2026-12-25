@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'package:jam_ready/models/skater_seat.dart';
 import 'package:jam_ready/screens/box_timer/solo_screen.dart';
+import 'package:jam_ready/screens/box_timer/team_sides_header.dart';
 import 'package:jam_ready/services/local_penalty_engine.dart';
 import 'package:jam_ready/widgets/seat_card.dart';
 
@@ -30,8 +31,13 @@ void main() {
     bool? penaltyOnLeft(String id) =>
         tester.widget<SeatCard>(seatCard(id)).penaltyOnLeft;
 
-    final team1Name = find.text(state.team1.name);
-    final team2Name = find.text(state.team2.name);
+    // The cards show the names too.
+    Finder headerName(String name) => find.descendant(
+      of: find.byType(TeamSidesHeader),
+      matching: find.text(name),
+    );
+    final team1Name = headerName(state.team1.name);
+    final team2Name = headerName(state.team2.name);
 
     expect(x(team1Name), lessThan(x(team2Name)));
     expect(x(seatCard('t1j')), lessThan(x(seatCard('t2j'))));

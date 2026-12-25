@@ -286,7 +286,8 @@ Future<String> _startGame(
   await validateActiveDisplay(
     tester,
     ActiveDisplay.ready,
-    timeout: const Duration(seconds: 4),
+    // Longer than the 4s countdown, to leave room for a slow device or server.
+    timeout: const Duration(seconds: 10),
   );
   final gameId = scoreboardState(tester).gameId;
   client.disableOfficialScoreRule(gameId);

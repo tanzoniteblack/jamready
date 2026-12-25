@@ -40,7 +40,7 @@ class PbmScreen extends StatelessWidget {
     );
 
     return DynamicBackground(
-      accentColor: computeAccentFromSeats(state.seats),
+      accentColor: computeAccentFromSeats(state, state.seats),
       child: PopScope(
         canPop: true,
         child: Scaffold(
@@ -66,7 +66,7 @@ class PbmScreen extends StatelessWidget {
                             JamStatusBar(state: state, engine: engine),
                             const SizedBox(height: 16),
                           ],
-                          _BothJammersBanner(state: state),
+                          _JammersBanner(state: state),
                           if (isLandscape) ...[
                             TeamSidesHeader(state: state),
                             const SizedBox(height: 8),
@@ -113,9 +113,9 @@ class PbmScreen extends StatelessWidget {
     return standardAppBar(
       context: context,
       leading: const Icon(Icons.arrow_back, color: Colors.white70),
-      // In landscape the signals button sits left of the status bar, so the
+      // In landscape the helper buttons sit left of the status bar, so the
       // pause/resume button alone holds the far right edge.
-      signalsAction: !isLandscape,
+      helperActions: !isLandscape,
       title: Row(
         children: [
           if (isLandscape)
@@ -135,6 +135,7 @@ class PbmScreen extends StatelessWidget {
           ConnectionDot(state: state),
           if (isLandscape) ...[
             const SizedBox(width: 8),
+            const BoxHistoryButton(),
             const SignalsHelperButton(),
             const SizedBox(width: 8),
             Expanded(
@@ -167,12 +168,7 @@ class _PbmTeamColumn extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showHeader) ...[
-          buildTeamHeader(
-            teamInfo.name,
-            teamInfo.fgColor,
-            teamInfo.bgColor,
-            teamInfo.glowColor,
-          ),
+          buildTeamHeader(teamInfo.name, state.jerseyColor(teamIndex)),
           const SizedBox(height: 10),
         ],
         Expanded(child: SeatCard(seat: state.jammerSeat(teamIndex))),
@@ -181,13 +177,13 @@ class _PbmTeamColumn extends StatelessWidget {
   }
 }
 
-/// Full-width banner shown while both jammers are serving time at once. It
-/// says why (no swap applies) and who leaves first, so the PBM can see the
-/// app expects both to be sitting.
-class _BothJammersBanner extends StatelessWidget {
+/// Full-width banner shown while both jammers are in the box. It says either
+/// what a pending swap does when the jam starts, or that no swap applies and
+/// who leaves first, so the PBM knows what the app expects of each jammer.
+class _JammersBanner extends StatelessWidget {
   final PenaltyBoxState state;
 
-  const _BothJammersBanner({required this.state});
+  const _JammersBanner({required this.state});
 
   String _jammerName(SkaterSeat seat) {
     final number = state.displayNumber(seat);
@@ -196,9 +192,43 @@ class _BothJammersBanner extends StatelessWidget {
         : '#$number';
   }
 
+  String _pendingSwapLine(SkaterSeat seat) {
+    final time = state.swapTimeAtJamStart(seat)!;
+    return time <= Duration.zero
+        ? '${_jammerName(seat)} STAND NOW, OUT AT JAM START'
+        : '${_jammerName(seat)} SERVES ${formatPenaltyTime(time)}';
+  }
+
+  ({Color color, IconData icon, String title, List<String> lines})?
+  get _content {
+    if (state.jammerSwapPending) {
+      final (first, second) = state.sideTeamIndexes;
+      return (
+        color: pendingSwapColor,
+        icon: Icons.swap_horiz_rounded,
+        title: 'JAMMER SWAP AT JAM START',
+        lines: [
+          for (final team in [first, second])
+            _pendingSwapLine(state.jammerSeat(team)),
+        ],
+      );
+    }
+    final firstOut = state.firstJammerOut;
+    if (firstOut == null) return null;
+    return (
+      color: bothJammersColor,
+      icon: Icons.link_rounded,
+      title: 'NO SWAP — BOTH JAMMERS SERVE',
+      lines: [
+        '${_jammerName(firstOut)} OUT FIRST IN '
+            '${formatPenaltyTime(firstOut.timeRemaining)}',
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final firstOut = state.firstJammerOut;
+    final content = _content;
     final textStyle = AppTextStyles.alertLabel.copyWith(
       color: Colors.white,
       fontSize: 18,
@@ -208,7 +238,7 @@ class _BothJammersBanner extends StatelessWidget {
     );
     return AnimatedSize(
       duration: const Duration(milliseconds: 200),
-      child: firstOut == null
+      child: content == null
           ? const SizedBox(width: double.infinity)
           : Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -219,33 +249,32 @@ class _BothJammersBanner extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: bothJammersColor,
+                  color: content.color,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.link_rounded,
-                      color: Colors.white,
-                      size: 28,
-                    ),
+                    Icon(content.icon, color: Colors.white, size: 28),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'NO SWAP — BOTH JAMMERS SERVE',
-                            style: textStyle,
-                          ),
+                          Text(content.title, style: textStyle),
                           const SizedBox(height: 2),
-                          Text(
-                            '${_jammerName(firstOut)} OUT FIRST IN '
-                            '${formatPenaltyTime(firstOut.timeRemaining)}',
-                            style: textStyle.copyWith(
-                              fontSize: 15,
-                              color: Colors.white.withValues(alpha: 0.9),
-                            ),
+                          // Side by side in landscape, where height is short.
+                          Wrap(
+                            spacing: 20,
+                            children: [
+                              for (final line in content.lines)
+                                Text(
+                                  line,
+                                  style: textStyle.copyWith(
+                                    fontSize: 15,
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),

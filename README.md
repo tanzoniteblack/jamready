@@ -128,15 +128,25 @@ The release script handles versioning, changelog generation, and tagging. It req
 ./scripts/release.sh
 ```
 
-It will ask whether this is a stable or pre-release, which version component to bump, and (for pre-releases) a suffix like `rc1` or `beta1`. It then generates a changelog from commits since the last release using Claude, shows it for confirmation, commits the version bump to `pubspec.yaml`, creates an annotated git tag, and offers to push. Pushing the tag triggers the GitHub Actions release workflow, which publishes a GitHub release with the changelog as the release notes.
+It offers these release types:
+
+- **pre-release**: asks which version component to bump and for a suffix like `rc1` or `beta1`, then commits the version bump to `pubspec.yaml` and tags it. From a feature branch, it pushes the branch and tag right away and opens a PR if there is none. From `main`, it opens a release PR and pushes the tag once that is merged.
+- **promote**: tags the last pre-release's commit as the final release, with no new version bump, so the store builds that were tested can ship unchanged. The commit must be in `main` first.
+- **stable**: a new final release without a pre-release first. Only from `main`.
+
+Merge PRs containing a release tag with a merge commit (not squash/rebase), so the tagged commit ends up in `main`.
+
+The changelog is generated using Claude from the commits since the last release (for final releases, the last final one) and shown for confirmation. Pushing the tag triggers the GitHub Actions release workflow, which publishes a GitHub release with the changelog and an APK for sideloading.
 
 ### Store builds (manual)
 
-The GitHub release contains release notes only — store builds must be created and uploaded manually using `make release`, which runs all tests (including scoreboard compatibility tests) and then builds both artifacts:
+Store builds must be created and uploaded manually. Check out the release tag's code, then use `make release`, which runs all tests (including scoreboard compatibility tests) and builds both artifacts:
 
 ```bash
 make release
 ```
+
+When a pre-release is promoted, release the builds already uploaded for it instead of building again. Store builds show the version and build number on the About screen (`2.1.0 (13)`) rather than the tag, so they don't call themselves a beta.
 
 This requires:
 

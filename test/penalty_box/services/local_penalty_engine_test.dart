@@ -34,8 +34,9 @@ void main() {
       expect(state.jamNumber, 1);
     });
 
-    test('loads known numbers from SharedPreferences', () async {
+    test('starts with no numbers, whatever earlier games saved', () async {
       SharedPreferences.setMockInitialValues({
+        'jambox_known_game': 'game-one',
         'jambox_known_t1': ['10', '42'],
         'jambox_known_t2': ['99'],
       });
@@ -43,8 +44,8 @@ void main() {
       final state = makeState();
       await startEngine(state);
 
-      expect(state.knownNumbers(1), containsAll(['10', '42']));
-      expect(state.knownNumbers(2), contains('99'));
+      expect(state.knownNumbers(1), isEmpty);
+      expect(state.knownNumbers(2), isEmpty);
     });
 
     test('works cleanly with empty SharedPreferences', () async {
@@ -119,6 +120,40 @@ void main() {
         await engine.dispose();
       },
     );
+
+    test('a jammer arriving between jams swaps when the next jam starts', () {
+      fakeAsync((async) {
+        final state = makeState();
+        final engine = LocalPenaltyEngine(state);
+        engine.initialize();
+        async.flushMicrotasks();
+
+        seatJammer(state, 1, '10');
+        async.elapse(const Duration(seconds: 12));
+        engine.toggleJam(); // jam ends
+        seatJammer(state, 2, '20');
+
+        // However long the break is, nobody serves time during it.
+        async.elapse(const Duration(seconds: 30));
+        expect(state.swapTimeAtJamStart(state.team1Jammer), Duration.zero);
+        expect(
+          state.swapTimeAtJamStart(state.team2Jammer),
+          const Duration(seconds: 12),
+        );
+        expect(state.displayState(state.team1Jammer), SeatState.standing);
+
+        engine.toggleJam(); // next jam starts
+        expectSeatState(state.team1Jammer, SeatState.done);
+        expectTimeRemaining(state.team2Jammer, const Duration(seconds: 12));
+
+        async.elapse(const Duration(seconds: 11));
+        expectSeatState(state.team2Jammer, SeatState.standing);
+        async.elapse(const Duration(seconds: 1));
+        expectSeatState(state.team2Jammer, SeatState.done);
+
+        engine.dispose();
+      });
+    });
 
     test('running seat loses time after 100ms tick', () {
       final state = makeState();
@@ -313,16 +348,35 @@ void main() {
         state.tick(const Duration(seconds: 15));
         seatJammer(state, 2, '20', penalties: 2);
         state.clearSeat(state.team1Jammer);
-        state.tick(const Duration(seconds: 20));
+        state.tick(const Duration(seconds: 10));
         seatJammer(state, 1, '11');
 
+        // Team 2 still owes the last 5 seconds of their first penalty.
         expectJammerTimes(
           state,
-          team1: const Duration(seconds: 5),
-          team2: Duration.zero,
+          team1: Duration.zero,
+          team2: const Duration(seconds: 5),
         );
+        expect(state.team2Jammer.isRunning, isTrue);
+        expect(state.team2Jammer.unmatchedPenalties, 0);
       },
     );
+
+    test('a second swap pairs the part-served second penalty', () async {
+      final state = await runningState();
+      seatJammer(state, 1, '10');
+      state.tick(const Duration(seconds: 15));
+      seatJammer(state, 2, '20', penalties: 2);
+      state.clearSeat(state.team1Jammer);
+      state.tick(const Duration(seconds: 20));
+      seatJammer(state, 1, '11');
+
+      expectJammerTimes(
+        state,
+        team1: const Duration(seconds: 5),
+        team2: Duration.zero,
+      );
+    });
 
     test(
       'Scenario 10: no swap occurs when the other jammer has left',
@@ -382,36 +436,6 @@ void main() {
 
       expectTimeRemaining(state.team1Jammer, const Duration(seconds: 15));
       expect(state.team1Jammer.unmatchedPenalties, 1);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Known number persistence
-  // ---------------------------------------------------------------------------
-
-  group('Known number persistence', () {
-    test('numbers added are saved to SharedPreferences', () async {
-      final state = makeState();
-      await startEngine(state);
-
-      state.addKnownNumber(1, '77');
-      // Give the async save a moment
-      await Future.delayed(const Duration(milliseconds: 50));
-
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('jambox_known_t1'), contains('77'));
-    });
-
-    test('saved numbers are loaded back on next initialize', () async {
-      SharedPreferences.setMockInitialValues({
-        'jambox_known_t1': ['55'],
-        'jambox_known_t2': <String>[],
-      });
-
-      final state = makeState();
-      await startEngine(state);
-
-      expect(state.knownNumbers(1), contains('55'));
     });
   });
 

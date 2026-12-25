@@ -55,4 +55,20 @@ void main() {
     expect(find.text('TEAM SETTINGS'), findsOneWidget);
     expect(find.text('WHO DO YOU NEED TO SEE?'), findsOneWidget);
   });
+
+  testWidgets('host field uses the URL keyboard and strips whitespace', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: PenaltyBoxHomeScreen()));
+    await tester.pumpAndSettle();
+
+    final hostField = find.byType(TextField).first;
+    final field = tester.widget<TextField>(hostField);
+    expect(field.keyboardType, TextInputType.url);
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+
+    await tester.enterText(hostField, ' 192. 168.1.\t100 ');
+    expect(field.controller!.text, '192.168.1.100');
+  });
 }

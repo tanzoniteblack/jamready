@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/penalty_box_state.dart';
+import 'box_history_store.dart';
 import 'penalty_alerts.dart';
 import 'penalty_engine.dart';
 
@@ -43,29 +43,11 @@ class LocalPenaltyEngine extends PenaltyEngine with WidgetsBindingObserver {
   @override
   Future<void> initialize() async {
     WidgetsBinding.instance.addObserver(this);
-    await _loadKnownNumbers();
-    _state.setKnownNumbersSaveCallback(_saveKnownNumbers);
     _startTicker();
     // Start in jam-running mode so timers are live immediately
     _state.jamNumber = 1;
     _state.onJamStart();
-  }
-
-  Future<void> _loadKnownNumbers() async {
-    final prefs = await SharedPreferences.getInstance();
-    for (final n in prefs.getStringList('jambox_known_t1') ?? []) {
-      _state.addKnownNumber(1, n);
-    }
-    for (final n in prefs.getStringList('jambox_known_t2') ?? []) {
-      _state.addKnownNumber(2, n);
-    }
-  }
-
-  void _saveKnownNumbers() {
-    SharedPreferences.getInstance().then((prefs) {
-      prefs.setStringList('jambox_known_t1', _state.knownNumbers(1));
-      prefs.setStringList('jambox_known_t2', _state.knownNumbers(2));
-    });
+    await BoxHistoryStore.attach(_state.history);
   }
 
   @override

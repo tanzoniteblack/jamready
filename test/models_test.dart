@@ -343,9 +343,14 @@ void main() {
 
       test('updates team alternate name', () {
         state.updateFromMap({
-          'ScoreBoard.CurrentGame.Team(1).AlternateName(Operator)': 'T-Bolts',
+          'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)': 'T-Bolts',
         });
         expect(state.team1.alternateName, 'T-Bolts');
+
+        state.updateFromMap({
+          'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)': null,
+        });
+        expect(state.team1.alternateName, isEmpty);
       });
 
       test('updates team timeouts', () {

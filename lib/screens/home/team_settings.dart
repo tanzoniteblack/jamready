@@ -121,7 +121,12 @@ class _TeamRowState extends State<_TeamRow> {
             ),
           ),
           onChanged: (value) {
-            widget.state.updateTeam(widget.teamIndex, name: value);
+            widget.state.updateTeam(
+              widget.teamIndex,
+              name: value,
+              // A typed name replaces any left from a scoreboard.
+              shortName: '',
+            );
           },
         ),
       ],

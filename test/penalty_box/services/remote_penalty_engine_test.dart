@@ -71,6 +71,63 @@ void main() {
       await engine.dispose();
     });
 
+    test('shows the operator team name where there is one', () async {
+      const shortName =
+          'ScoreBoard.CurrentGame.Team(1).AlternateName(operator)';
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.Team(1).Name': 'G2 - Tootsies - Salt',
+        shortName: 'Salt',
+        'ScoreBoard.CurrentGame.Team(2).Name': 'G2 - Tootsies - Pepper',
+      });
+      expect(state.team1.name, 'Salt');
+      expect(state.team2.name, 'G2 - Tootsies - Pepper');
+
+      // A full name arriving later doesn't replace the short one.
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.Team(1).Name': 'G3 - Tootsies - Salt',
+      });
+      expect(state.team1.name, 'Salt');
+
+      await sendAndPump(channel, {shortName: null});
+      expect(state.team1.name, 'G3 - Tootsies - Salt');
+      await engine.dispose();
+    });
+
+    test('history resumes a saved game and follows its jams', () async {
+      const snapshot = {
+        'ScoreBoard.CurrentGame.Game': 'game-one',
+        'ScoreBoard.CurrentGame.InJam': false,
+        'ScoreBoard.CurrentGame.Clock(Period).Number': 1,
+        'ScoreBoard.CurrentGame.Clock(Jam).Number': 3,
+        'ScoreBoard.CurrentGame.Clock(Period).Time': 600000,
+      };
+      final first = await setupEngine();
+      await sendAndPump(first.channel, snapshot);
+      seatBlocker(first.state, 1, '22');
+      await pumpEventQueue();
+      await first.engine.dispose();
+
+      // As after an app restart during the same break between jams.
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, snapshot);
+      final trip = state.history.current!.trips.single;
+      expect(trip.number, '22');
+      expect(trip.inClock, const Duration(minutes: 10));
+      expect(state.history.isOpen(trip), isFalse);
+
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.InJam': true,
+        'ScoreBoard.CurrentGame.Clock(Jam).Number': 4,
+      });
+      expect(trip.jam, (period: 1, jam: 4));
+
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.Game': 'game-two'});
+      expect(state.history.current, isNull);
+      expect(state.history.games, hasLength(1));
+      await engine.dispose();
+    });
+
     test('remote jam boundaries control local timers', () async {
       final (:engine, :channel, :state) = await setupEngine();
       await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': false});
@@ -85,6 +142,31 @@ void main() {
       expect(state.team1Blocker1.isRunning, isTrue);
       await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': false});
       expect(state.team1Blocker1.isRunning, isFalse);
+      await engine.dispose();
+    });
+
+    test('a jammer arriving between remote jams swaps at jam start', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': true});
+      seatJammer(state, 1, '10');
+      state.adjustTime(state.team1Jammer, const Duration(seconds: -12));
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': false});
+      // Real time also passes, so compare with what was left at the jam end.
+      final served =
+          const Duration(seconds: 30) - state.team1Jammer.timeRemaining;
+
+      seatJammer(state, 2, '20');
+      expect(state.swapTimeAtJamStart(state.team1Jammer), Duration.zero);
+      expect(state.swapTimeAtJamStart(state.team2Jammer), served);
+
+      await sendAndPump(channel, {'ScoreBoard.CurrentGame.InJam': true});
+      expectSeatState(state.team1Jammer, SeatState.done);
+      expect(state.team2Jammer.isRunning, isTrue);
+      expect(state.team2Jammer.timeRemaining, lessThanOrEqualTo(served));
+      expect(
+        state.team2Jammer.timeRemaining,
+        greaterThan(served - const Duration(seconds: 1)),
+      );
       await engine.dispose();
     });
 
@@ -145,6 +227,31 @@ void main() {
       expect(state.team1.color.toARGB32(), 0xFFFF0000);
       expect(state.lookupSkaterId(1, '42'), 'uuid-123');
       expect(state.lookupSkaterId(2, '10'), 'uuid-a');
+      await engine.dispose();
+    });
+
+    for (final source in ['plt', 'penalty', 'operator', 'scoreboard']) {
+      test('asks for and uses the $source colors', () async {
+        final (:engine, :channel, :state) = await setupEngine();
+        final key = 'ScoreBoard.CurrentGame.Team(2).Color($source.bg)';
+        expect(channel.sink.sent.toString(), contains(key));
+        await sendAndPump(channel, {key: '#0000FF'});
+        expect(state.jerseyColor(2).toARGB32(), 0xFF0000FF);
+        await engine.dispose();
+      });
+    }
+
+    test('a color removed on the scoreboard is removed here', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      const key = 'ScoreBoard.CurrentGame.Team(1).Color(operator.bg)';
+      await sendAndPump(channel, {
+        'ScoreBoard.CurrentGame.Team(1).Color(operator.glow)': '#FF0000',
+        key: '#0000FF',
+      });
+      expect(state.jerseyColor(1).toARGB32(), 0xFF0000FF);
+
+      await sendAndPump(channel, {key: null});
+      expect(state.jerseyColor(1).toARGB32(), 0xFFFF0000);
       await engine.dispose();
     });
   });
@@ -444,6 +551,127 @@ void main() {
         ]),
       );
       await engine.dispose();
+    });
+  });
+
+  group('skater numbers', () {
+    Map<String, dynamic> game(String id, Map<String, String?> roster) => {
+      'ScoreBoard.CurrentGame.Game': id,
+      for (final MapEntry(key: skater, value: number) in roster.entries)
+        'ScoreBoard.CurrentGame.Team(1).Skater($skater).RosterNumber': number,
+    };
+
+    test('a new game replaces roster and typed numbers', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      state.setSkaterNumber(state.team1Blocker1, '77');
+      expect(state.knownNumbers(1), ['10', '77']);
+
+      await sendAndPump(channel, game('game-two', {'a': null, 'b': '42'}));
+      expect(state.knownNumbers(1), ['42']);
+      await engine.dispose();
+    });
+
+    test('losing the connection keeps the current game numbers', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      state.setSkaterNumber(state.team1Blocker1, '77');
+
+      engine.disconnect();
+      expect(state.knownNumbers(1), ['10', '77']);
+      await engine.dispose();
+    });
+
+    for (final (nextGame, expected) in [
+      ('game-one', ['10', '77']),
+      ('game-two', ['10']),
+    ]) {
+      test('reconnecting into $nextGame shows $expected', () async {
+        final channels = [FakeWebSocketChannel(), FakeWebSocketChannel()];
+        var connections = 0;
+        final state = makeState();
+        final engine = RemotePenaltyEngine(
+          state,
+          channelFactory: (_) => channels[connections++],
+          wakelockEnable: () {},
+          wakelockDisable: () {},
+        );
+        await engine.connect('http://localhost:8000');
+        await sendAndPump(channels[0], game('game-one', {'a': '10'}));
+        state
+          ..setSkaterNumber(state.team1Blocker1, '77')
+          ..pickJerseyColor(1, const Color(0xFFFF0000));
+
+        await engine.reconnect();
+        await sendAndPump(channels[1], game(nextGame, {'b': '10'}));
+        expect(state.knownNumbers(1), expected);
+        // A team color picked here also belongs to one game.
+        expect(state.team1.overridesScoreboardColor, nextGame == 'game-one');
+        await engine.dispose();
+      });
+
+      test('restarting the app into $nextGame shows $expected', () async {
+        final first = await setupEngine();
+        await sendAndPump(first.channel, game('game-one', {'a': '10'}));
+        first.state.setSkaterNumber(first.state.team1Blocker1, '77');
+        await pumpEventQueue();
+        await first.engine.dispose();
+
+        final second = await setupEngine();
+        await sendAndPump(second.channel, game(nextGame, {'b': '10'}));
+        expect(second.state.knownNumbers(1), expected);
+        await second.engine.dispose();
+      });
+    }
+
+    test('numbers saved by older versions are not restored', () async {
+      SharedPreferences.setMockInitialValues({
+        'jambox_known_t1': ['1', '2', '3'],
+      });
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      expect(state.knownNumbers(1), ['10']);
+      await engine.dispose();
+    });
+
+    test('follows renumbered and removed roster skaters', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10', 'b': '20'}));
+      await sendAndPump(channel, game('game-one', {'a': '11', 'b': null}));
+      expect(state.knownNumbers(1), ['11']);
+      expect(state.lookupSkaterId(1, '20'), isNull);
+      await engine.dispose();
+    });
+
+    test('flushing keeps the roster only while connected', () async {
+      final (:engine, :channel, :state) = await setupEngine();
+      await sendAndPump(channel, game('game-one', {'a': '10'}));
+      expect(state.canFlushNumbers(1), isFalse);
+      state.setSkaterNumber(state.team1Blocker1, '77');
+      expect(state.canFlushNumbers(1), isTrue);
+
+      state.flushNumbers(1);
+      expect(state.knownNumbers(1), ['10']);
+
+      engine.disconnect();
+      expect(state.canFlushNumbers(1), isTrue);
+      state.flushNumbers(1);
+      expect(state.knownNumbers(1), isEmpty);
+      await engine.dispose();
+    });
+
+    test('flushed numbers stay gone after an app restart', () async {
+      final first = await setupEngine();
+      await sendAndPump(first.channel, game('game-one', {}));
+      first.state.setSkaterNumber(first.state.team1Blocker1, '77');
+      first.state.flushNumbers(1);
+      await pumpEventQueue();
+      await first.engine.dispose();
+
+      final second = await setupEngine();
+      await sendAndPump(second.channel, game('game-one', {}));
+      expect(second.state.knownNumbers(1), isEmpty);
+      await second.engine.dispose();
     });
   });
 

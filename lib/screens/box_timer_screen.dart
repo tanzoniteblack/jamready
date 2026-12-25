@@ -41,7 +41,7 @@ class _BoxTimerScreenState extends State<BoxTimerScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<PenaltyBoxState>();
     final teamIdx = state.teamIndex ?? 1;
-    final teamColor = state.teamInfo(teamIdx).glowColor;
+    final teamColor = state.jerseyColor(teamIdx);
     final blockers = state.blockerSeats(teamIdx);
     final jammer = state.jammerSeat(teamIdx);
     final showJammer =

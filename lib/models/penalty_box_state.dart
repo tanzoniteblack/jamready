@@ -1,9 +1,22 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../styles/team_colors.dart';
+import 'box_history.dart';
+import 'box_trip.dart';
 import 'skater_seat.dart';
 
 enum ConnectionStatus { disconnected, connecting, connected }
+
+/// What a §4.4 swap leaves the sitting and arriving jammers with, and how long
+/// the sitting jammer had served on the swapped penalties.
+typedef _JammerSwapTimes = ({
+  Duration sitting,
+  Duration arriving,
+  int sittingUnmatched,
+  int arrivingUnmatched,
+  Duration sat,
+});
 
 /// Why a jammer is in the box while the other jammer is too.
 enum JammerBoxReason {
@@ -17,38 +30,60 @@ enum JammerBoxReason {
   inBox,
 }
 
+/// The scoreboard's color sets that can hold a team's jersey, best first: its
+/// PLT, penalty clock, operator and scoreboard display colors.
+const teamColorSources = ['plt', 'penalty', 'operator', 'scoreboard'];
+
 class TeamInfo {
   final int index;
-  String name;
 
-  Color? _operatorFg;
-  Color? _operatorBg;
-  Color? _operatorGlow;
-  Color? _penaltyFg;
-  Color? _penaltyBg;
-  Color? _penaltyGlow;
+  /// The full team name.
+  String fullName;
+
+  /// The scoreboard's name for its operator screens, usually shorter than
+  /// [fullName]. Empty if none is set.
+  String shortName = '';
+
+  /// The name to show: the short one where available.
+  String get name => shortName.isNotEmpty ? shortName : fullName;
+
+  /// Colors set on the scoreboard, by (source, channel): a source is one of
+  /// [teamColorSources], a channel is fg (text), bg or glow (halo).
+  final Map<(String, String), Color> _scoreboardColors = {};
   Color? _localColor;
   Color? _localFg;
   Color? _localBg;
   Color? _localGlow;
 
-  TeamInfo({required this.index, this.name = '', Color? color})
-    : _localColor = color;
+  /// Whether this team comes from a scoreboard rather than being set up here.
+  bool _fromScoreboard = false;
 
-  Color get _default => index == 1 ? Colors.white : Colors.black;
+  TeamInfo({required this.index, String name = ''}) : fullName = name;
 
-  /// Foreground color: penalty > operator > local/default.
+  /// White and black suit the default names, Salt and Pepper. A scoreboard's
+  /// teams can be called anything, so without a color both look the same.
+  Color get _default => _fromScoreboard
+      ? neutralTeamColor
+      : index == 1
+      ? Colors.white
+      : Colors.black;
+
+  Color? _firstScoreboardColor(String channel) => teamColorSources
+      .map((source) => _scoreboardColors[(source, channel)])
+      .nonNulls
+      .firstOrNull;
+
+  /// Foreground color: scoreboard > local/default.
   Color get fgColor =>
-      _penaltyFg ?? _operatorFg ?? _localFg ?? _localColor ?? _default;
+      _firstScoreboardColor('fg') ?? _localFg ?? _localColor ?? _default;
 
-  /// Background color: penalty > operator > local/default.
+  /// Background color: scoreboard > local/default.
   Color get bgColor =>
-      _penaltyBg ?? _operatorBg ?? _localBg ?? _localColor ?? _default;
+      _firstScoreboardColor('bg') ?? _localBg ?? _localColor ?? _default;
 
-  /// Glow/accent color: penalty > operator > local/default.
+  /// Glow/accent color: scoreboard > local/default.
   Color get glowColor =>
-      _penaltyGlow ??
-      _operatorGlow ??
+      _firstScoreboardColor('glow') ??
       _localGlow ??
       _localFg ??
       _localColor ??
@@ -69,20 +104,28 @@ class TeamInfo {
     if (glow != null) _localGlow = glow;
   }
 
-  void setRemoteColor(String source, String channel, Color color) {
-    switch ((source, channel)) {
-      case ('operator', 'fg'):
-        _operatorFg = color;
-      case ('operator', 'bg'):
-        _operatorBg = color;
-      case ('operator', 'glow'):
-        _operatorGlow = color;
-      case ('penalty', 'fg'):
-        _penaltyFg = color;
-      case ('penalty', 'bg'):
-        _penaltyBg = color;
-      case ('penalty', 'glow'):
-        _penaltyGlow = color;
+  /// The color the team wears: the one picked on this device, else the
+  /// background or halo of the first of the [teamColorSources] with either. Text
+  /// colors are left out: they are picked to be readable, not to match the
+  /// jersey.
+  Color get jerseyColor =>
+      _localFg ??
+      [
+        for (final source in teamColorSources)
+          for (final channel in const ['bg', 'glow'])
+            ?_scoreboardColors[(source, channel)],
+      ].firstOrNull ??
+      _default;
+
+  /// Whether a color picked on this device replaces the scoreboard's.
+  bool get overridesScoreboardColor => _fromScoreboard && _localFg != null;
+
+  /// Sets a scoreboard color, or clears it when [color] is null.
+  void setRemoteColor(String source, String channel, Color? color) {
+    if (color == null) {
+      _scoreboardColors.remove((source, channel));
+    } else {
+      _scoreboardColors[(source, channel)] = color;
     }
   }
 }
@@ -98,24 +141,56 @@ class PenaltyBoxState extends ChangeNotifier {
   int periodNumber = 1;
   int jamNumber = 0;
 
+  /// Time on the scoreboard's period clock. Null when not connected.
+  Duration? periodClock;
+
+  /// The log of who sat in the box and when.
+  late final BoxHistory history = BoxHistory(
+    describeTeams: () => {
+      for (final t in [team1, team2])
+        t.index: (
+          name: t.name,
+          color: jerseyColor(t.index).toARGB32(),
+          glow: t.glowColor.toARGB32(),
+        ),
+    },
+  );
+
+  ScoreboardMoment get _moment {
+    final connected = connectionStatus == ConnectionStatus.connected;
+    return (
+      connected: connected,
+      jam: connected ? (period: periodNumber, jam: jamNumber) : null,
+      clock: connected ? periodClock : null,
+    );
+  }
+
+  void _recordSeated(SkaterSeat seat) =>
+      history.seated(seat, jamRunning: jamRunning, at: _moment);
+
+  void _recordReleased(SkaterSeat seat) => history.released(seat, at: _moment);
+
+  /// Tells the history which jam is running, so skaters seated before it are
+  /// listed under it.
+  void recordRunningJam() {
+    final jam = _moment.jam;
+    if (jamRunning && jam != null) history.jamRunning(jam);
+  }
+
   // Set to true when CRG sends team names; used to detect remote name updates.
   bool teamNamesFromRemote = false;
 
   // Team info loaded from CRG (defaults to Salt/Pepper for local/offline use)
-  final TeamInfo team1 = TeamInfo(index: 1, name: 'Salt', color: Colors.white);
-  final TeamInfo team2 = TeamInfo(
-    index: 2,
-    name: 'Pepper',
-    color: Colors.black,
-  );
+  final TeamInfo team1 = TeamInfo(index: 1, name: 'Salt');
+  final TeamInfo team2 = TeamInfo(index: 2, name: 'Pepper');
 
   // Roster from CRG: skaterNumber -> skaterId (uuid)
   final Map<String, String> _rosterTeam1 = {};
   final Map<String, String> _rosterTeam2 = {};
 
-  // Known skater numbers (from roster + local history)
-  final Set<String> _knownNumbersTeam1 = {};
-  final Set<String> _knownNumbersTeam2 = {};
+  // Numbers typed on this device during the current game, kept apart from the
+  // roster so each can be cleared on its own.
+  final Map<int, Set<String>> _typedNumbers = {1: {}, 2: {}};
 
   // Active seats: indexed by seat id
   // Seat layout (4 per team): jammer, blocker1–3
@@ -169,8 +244,9 @@ class PenaltyBoxState extends ChangeNotifier {
   }
 
   /// Clears active and queued penalty timers when the remote scoreboard moves
-  /// to a different game. This deliberately preserves team and roster data.
+  /// to a different game. Rosters and typed numbers are cleared separately.
   void clearTimersForNewGame() {
+    history.abandonOpenTrips();
     for (final seat in seats) {
       seat.clear();
     }
@@ -181,7 +257,6 @@ class PenaltyBoxState extends ChangeNotifier {
   }
 
   /// Discards remote roster mappings so the next game snapshot is authoritative.
-  /// Known skater numbers remain as local entry history.
   void clearRemoteRosters() {
     _rosterTeam1.clear();
     _rosterTeam2.clear();
@@ -221,11 +296,14 @@ class PenaltyBoxState extends ChangeNotifier {
   // jammer cards can explain why each is sitting.
   int? _swapTimeTeam;
 
-  /// Both jammers have penalty time left at once — no swap is releasing either.
-  bool get bothJammersSitting => [
-    team1Jammer,
-    team2Jammer,
-  ].every((s) => s.isOccupied && s.timeRemaining > Duration.zero);
+  /// Both jammers have penalty time left at once — no swap is releasing
+  /// either, now or when the next jam starts.
+  bool get bothJammersSitting =>
+      !jammerSwapPending &&
+      [
+        team1Jammer,
+        team2Jammer,
+      ].every((s) => s.isOccupied && s.timeRemaining > Duration.zero);
 
   /// Why this team's jammer is sitting while both jammers are, else null.
   JammerBoxReason? bothSittingReason(int teamIdx) {
@@ -272,21 +350,29 @@ class PenaltyBoxState extends ChangeNotifier {
   void setConnectionStatus(ConnectionStatus status, {String? message}) {
     connectionStatus = status;
     connectionMessage = message ?? status.name;
+    if (status == ConnectionStatus.connected) {
+      // Kept through a dropped connection, so the cards don't change color.
+      team1._fromScoreboard = team2._fromScoreboard = true;
+    } else {
+      periodClock = null;
+    }
     notifyListeners();
   }
 
   void updateTeam(
     int teamIdx, {
     String? name,
+    String? shortName,
     Color? color,
     Color? fgColor,
     Color? bgColor,
   }) {
     final t = teamInfo(teamIdx);
     if (name != null) {
-      t.name = name.isNotEmpty ? name : (teamIdx == 1 ? 'Salt' : 'Pepper');
+      t.fullName = name.isNotEmpty ? name : (teamIdx == 1 ? 'Salt' : 'Pepper');
       teamNamesFromRemote = true;
     }
+    if (shortName != null) t.shortName = shortName;
     if (color != null) t.color = color;
     if (fgColor != null || bgColor != null) {
       t.setLocalColors(fg: fgColor, bg: bgColor, glow: fgColor ?? bgColor);
@@ -297,33 +383,63 @@ class PenaltyBoxState extends ChangeNotifier {
   void setTeamColor(int teamIdx, Color color) =>
       updateTeam(teamIdx, color: color);
 
+  /// The color a team wears, for telling the teams apart at a glance.
+  Color jerseyColor(int teamIdx) => teamInfo(teamIdx).jerseyColor;
+
+  /// Sets a team's color on this device only, over any the scoreboard has.
+  /// Null goes back to the scoreboard's.
+  void pickJerseyColor(int teamIdx, Color? color) {
+    teamInfo(teamIdx)
+      .._localFg = color
+      .._localGlow = color;
+    notifyListeners();
+  }
+
+  /// A team's name without the words both names start with, for tight spaces:
+  /// "G2 - Salt" and "G2 - Pepper" are "Salt" and "Pepper".
+  String distinctName(int teamIdx) {
+    final words = teamInfo(teamIdx).name.split(' ');
+    final other = teamInfo(3 - teamIdx).name.split(' ');
+    var shared = 0;
+    while (shared < min(words.length, other.length) - 1 &&
+        words[shared] == other[shared]) {
+      shared++;
+    }
+    return words.skip(shared).join(' ');
+  }
+
   void updateTeamColor(
     int teamIdx,
     String source,
     String channel,
-    Color color,
+    Color? color,
   ) {
     teamInfo(teamIdx).setRemoteColor(source, channel, color);
     notifyListeners();
   }
 
+  Map<String, String> _roster(int teamIdx) =>
+      teamIdx == 1 ? _rosterTeam1 : _rosterTeam2;
+
+  /// Records a skater's roster number, replacing any earlier number they had.
+  /// An empty number removes the skater from the roster.
   void updateRoster(int teamIdx, String skaterNumber, String skaterId) {
-    if (teamIdx == 1) {
-      _rosterTeam1[skaterNumber] = skaterId;
-    } else {
-      _rosterTeam2[skaterNumber] = skaterId;
+    final roster = _roster(teamIdx);
+    final numbersById = _uuidToNumber(teamIdx);
+    final previous = numbersById.remove(skaterId);
+    if (previous != null && roster[previous] == skaterId) {
+      roster.remove(previous);
     }
-    _uuidToNumber(teamIdx)[skaterId] = skaterNumber;
-    addKnownNumber(teamIdx, skaterNumber);
+    if (skaterNumber.isNotEmpty) {
+      roster[skaterNumber] = skaterId;
+      numbersById[skaterId] = skaterNumber;
+    }
     // An open jammer seat shows the scoreboard jammer's number.
     notifyListeners();
   }
 
-  String? lookupSkaterId(int teamIdx, String skaterNumber) {
-    return teamIdx == 1
-        ? _rosterTeam1[skaterNumber]
-        : _rosterTeam2[skaterNumber];
-  }
+  String? lookupSkaterId(int teamIdx, String skaterNumber) =>
+      _roster(teamIdx)[skaterNumber];
 
   // Reverse UUID→number lookup, used to resolve the scoreboard's jammer.
   final Map<String, String> _uuidToNumber1 = {};
@@ -442,24 +558,64 @@ class PenaltyBoxState extends ChangeNotifier {
   String? displayNumber(SkaterSeat seat) =>
       seat.isOccupied ? seat.skaterNumber : pendingNumber(seat);
 
-  VoidCallback? _onKnownNumbersChanged;
+  /// Called whenever the typed numbers change, so they can be saved.
+  VoidCallback? onTypedNumbersChanged;
 
-  void setKnownNumbersSaveCallback(VoidCallback? cb) =>
-      _onKnownNumbersChanged = cb;
+  /// Numbers typed on this device during the current game.
+  List<String> typedNumbers(int teamIdx) =>
+      _typedNumbers[teamIdx]!.toList()..sort();
 
-  List<String> knownNumbers(int teamIdx) {
-    final s = teamIdx == 1 ? _knownNumbersTeam1 : _knownNumbersTeam2;
-    return s.toList()..sort();
+  /// Numbers to offer for a team in the current game: the scoreboard roster
+  /// plus any typed on this device.
+  List<String> knownNumbers(int teamIdx) => {
+    ..._roster(teamIdx).keys,
+    ..._typedNumbers[teamIdx]!,
+  }.where((n) => n != '?').toList()..sort();
+
+  /// Remembers a typed number. Numbers already on the roster are skipped, so
+  /// they leave the list if the scoreboard removes them.
+  void addTypedNumber(int teamIdx, String number) {
+    if (number.isEmpty || number == '?') return;
+    if (_roster(teamIdx).containsKey(number)) return;
+    if (!_typedNumbers[teamIdx]!.add(number)) return;
+    onTypedNumbersChanged?.call();
+    notifyListeners();
   }
 
-  void addKnownNumber(int teamIdx, String number) {
-    if (number.isEmpty || number == '?') return;
-    final set = teamIdx == 1 ? _knownNumbersTeam1 : _knownNumbersTeam2;
-    if (set.add(number)) _onKnownNumbersChanged?.call();
+  /// Forgets every typed number, for when the game changes.
+  void clearTypedNumbers() {
+    for (final numbers in _typedNumbers.values) {
+      numbers.clear();
+    }
+    onTypedNumbersChanged?.call();
+    notifyListeners();
+  }
+
+  // While connected the roster is the scoreboard's current one, so only typed
+  // numbers can be stale. Once disconnected, the roster can be stale too.
+  bool get _rosterIsLive => connectionStatus == ConnectionStatus.connected;
+
+  /// Whether [flushNumbers] would remove anything for a team.
+  bool canFlushNumbers(int teamIdx) =>
+      _typedNumbers[teamIdx]!.isNotEmpty ||
+      (!_rosterIsLive && _roster(teamIdx).isNotEmpty);
+
+  /// Empties a team's number list at the user's request. The roster is kept
+  /// while connected; otherwise it comes back with the next connection.
+  void flushNumbers(int teamIdx) {
+    _typedNumbers[teamIdx]!.clear();
+    if (!_rosterIsLive) {
+      _roster(teamIdx).clear();
+      _uuidToNumber(teamIdx).clear();
+    }
+    onTypedNumbersChanged?.call();
+    notifyListeners();
   }
 
   void onJamStart() {
     jamRunning = true;
+    recordRunningJam();
+    final arrivedJammer = _jammerArrivedBetweenJams;
 
     // Start all occupied seat timers (jammers included — they auto-start on jam start)
     for (final seat in seats) {
@@ -471,6 +627,8 @@ class PenaltyBoxState extends ChangeNotifier {
 
     // Release jammers at 0:00 that have served their time between jams
     _applyJammerSync();
+    // A swap can't happen between jams, so it takes effect now.
+    if (arrivedJammer != null) _applyJammerArrivalSync(arrivedJammer);
 
     notifyListeners();
   }
@@ -488,6 +646,7 @@ class PenaltyBoxState extends ChangeNotifier {
     // WFTDA 4.4: jammers who are done (0:00) at jam start are released
     for (final seat in [team1Jammer, team2Jammer]) {
       if (seat.isOccupied && seat.timeRemaining <= Duration.zero) {
+        _recordReleased(seat);
         _endJammerTrip(seat);
         seat.clear();
       }
@@ -496,16 +655,55 @@ class PenaltyBoxState extends ChangeNotifier {
 
   /// WFTDA §4.4 — jammer arrival sync.
   /// Called when a jammer is seated while a jam is running and the other
-  /// jammer is already serving time. Synchronizes both clocks per the rules.
-  ///
-  /// Uses [unmatchedPenalties] instead of [penaltyCount] so penalties that
-  /// were already paired in a prior swap are never re-matched.
+  /// jammer is already serving time, or at jam start for a jammer who was
+  /// seated between jams. Synchronizes both clocks per the rules.
   void _applyJammerArrivalSync(SkaterSeat arriving) {
-    const pd = Duration(seconds: 30);
     final sitting = jammerSeat(arriving.teamIndex == 1 ? 2 : 1);
-    if (!sitting.isOccupied || !sitting.isRunning) return;
+    if (!sitting.isRunning) return;
+    final swap = _jammerSwapTimes(sitting: sitting, arriving: arriving);
+    if (swap == null) return;
+
+    final swapped =
+        swap.arriving != arriving.timeRemaining ||
+        swap.sitting < sitting.timeRemaining;
+    arriving.timeRemaining = swap.arriving;
+    sitting.timeRemaining = swap.sitting;
+    sitting.unmatchedPenalties = swap.sittingUnmatched;
+    arriving.unmatchedPenalties = swap.arrivingUnmatched;
+    if (sitting.timeRemaining <= Duration.zero) {
+      sitting.isRunning = false;
+      _jammerSwap = (teamIndex: sitting.teamIndex, sat: swap.sat);
+      if (swap.arriving > Duration.zero) _swapTimeTeam = arriving.teamIndex;
+    }
+    if (swap.arriving <= Duration.zero) arriving.isRunning = false;
+
+    if (swapped) {
+      history.updated(
+        sitting,
+        sitting.timeRemaining <= Duration.zero
+            ? TripNote(TripNoteKind.swapReleased, swap.sat)
+            : TripNote(TripNoteKind.swapReduced, sitting.timeRemaining),
+      );
+      history.updated(arriving, TripNote(TripNoteKind.swapOwes, swap.arriving));
+    }
+  }
+
+  /// The times a §4.4 swap leaves both jammers with, or null if no swap
+  /// applies. Changes nothing.
+  ///
+  /// Uses [SkaterSeat.unmatchedPenalties] instead of [SkaterSeat.penaltyCount]
+  /// so penalties that were already paired in a prior swap are never
+  /// re-matched.
+  static _JammerSwapTimes? _jammerSwapTimes({
+    required SkaterSeat sitting,
+    required SkaterSeat arriving,
+  }) {
+    const pd = Duration(seconds: 30);
+    if (sitting.isEmpty || arriving.isEmpty) return null;
+    if (sitting.timeRemaining <= Duration.zero) return null;
+    if (arriving.timeRemaining <= Duration.zero) return null;
     // All of sitting's penalties already matched — arriving serves full time
-    if (sitting.unmatchedPenalties == 0) return;
+    if (sitting.unmatchedPenalties == 0) return null;
 
     // A completed penalty cannot be paired with a later arrival. Limit the
     // eligible penalties to the penalties that still have time remaining.
@@ -514,11 +712,19 @@ class PenaltyBoxState extends ChangeNotifier {
         pd.inMicroseconds;
     var sittingMax = pd * min(sitting.unmatchedPenalties, activePenalties);
     var arrivingMax = pd * arriving.penaltyCount;
+    // The arriving jammer hasn't served anything yet, so any difference from
+    // full time was entered by hand. It is kept on top of the swapped time.
+    final adjustment = arriving.timeRemaining - arrivingMax;
     // Clamp sitting's eligible time to the unmatched portion
     var sittingTime = sitting.timeRemaining < sittingMax
         ? sitting.timeRemaining
         : sittingMax;
+    // Time still owed on penalties paired in an earlier swap can't be reduced
+    // again, so it stays on the clock.
+    final settledTime = sitting.timeRemaining - sittingTime;
     var arrivingTime = arrivingMax;
+    var sittingUnmatched = sitting.unmatchedPenalties;
+    var arrivingUnmatched = arriving.unmatchedPenalties;
     // Time the sitting jammer has already served on the eligible penalties.
     final elapsed = sittingMax - sittingTime;
 
@@ -532,8 +738,8 @@ class PenaltyBoxState extends ChangeNotifier {
 
     if (sittingMax == Duration.zero || arrivingMax == Duration.zero) {
       // One side fully cancelled — values already correct after loop
-      sitting.unmatchedPenalties = sittingMax.inSeconds ~/ 30;
-      arriving.unmatchedPenalties = arrivingMax.inSeconds ~/ 30;
+      sittingUnmatched = sittingMax.inSeconds ~/ 30;
+      arrivingUnmatched = arrivingMax.inSeconds ~/ 30;
     } else if (sittingMax <= arrivingMax) {
       // §4.4.1 (extended): sitting released; arriving serves elapsed + any
       // extra unmatched penalties beyond what sitting had. sittingMax and
@@ -541,26 +747,58 @@ class PenaltyBoxState extends ChangeNotifier {
       // remaining elapsed equals the original.
       arrivingTime = elapsed + (arrivingMax - sittingMax);
       sittingTime = Duration.zero;
-      sitting.unmatchedPenalties = 0;
-      arriving.unmatchedPenalties = (arrivingMax - sittingMax).inSeconds ~/ 30;
+      sittingUnmatched = 0;
+      arrivingUnmatched = (arrivingMax - sittingMax).inSeconds ~/ 30;
     } else {
       // §4.4.3 nightmare: sitting has more unmatched — keep existing times
       arrivingTime = arrivingMax;
-      sittingTime = sitting.timeRemaining;
-      // unmatchedPenalties unchanged for both
+      sittingTime = sitting.timeRemaining - settledTime;
+      // unmatched penalties unchanged for both
     }
 
-    arriving.timeRemaining = arrivingTime;
-    if (sittingTime < sitting.timeRemaining) {
-      sitting.timeRemaining = sittingTime;
-    }
-    if (sitting.timeRemaining <= Duration.zero) {
-      sitting.isRunning = false;
-      _jammerSwap = (teamIndex: sitting.teamIndex, sat: elapsed);
-      if (arrivingTime > Duration.zero) _swapTimeTeam = arriving.teamIndex;
-    }
-    if (arrivingTime <= Duration.zero) arriving.isRunning = false;
+    final adjustedArriving = arrivingTime + adjustment;
+    return (
+      sitting: sittingTime + settledTime,
+      arriving: adjustedArriving.isNegative ? Duration.zero : adjustedArriving,
+      sittingUnmatched: sittingUnmatched,
+      arrivingUnmatched: arrivingUnmatched,
+      sat: elapsed,
+    );
   }
+
+  /// The jammer seated since the last jam ended, whose arrival can't swap
+  /// until the next jam starts. If both were, neither has served any time and
+  /// it doesn't matter which one counts as arriving.
+  SkaterSeat? get _jammerArrivedBetweenJams => [
+    team2Jammer,
+    team1Jammer,
+  ].where((s) => s.isOccupied && s.arrivedBetweenJams).firstOrNull;
+
+  /// Whether a jammer swap is waiting for the next jam to start.
+  bool get jammerSwapPending => swapTimeAtJamStart(team1Jammer) != null;
+
+  /// The time the jammer in [seat] will have once the next jam starts, while
+  /// a swap is waiting for it; otherwise null. A jammer with zero should
+  /// stand now and leaves as soon as the jam starts.
+  ///
+  /// Worked out from the seats each time, so corrections made between jams
+  /// (a mistaken jammer cleared, time adjusted) are always reflected.
+  Duration? swapTimeAtJamStart(SkaterSeat seat) {
+    final arriving = _jammerArrivedBetweenJams;
+    if (arriving == null || !_isJammerSeat(seat)) return null;
+    final swap = _jammerSwapTimes(
+      sitting: jammerSeat(arriving.teamIndex == 1 ? 2 : 1),
+      arriving: arriving,
+    );
+    return identical(seat, arriving) ? swap?.arriving : swap?.sitting;
+  }
+
+  /// [seat]'s state as the officials should act on it: a jammer whom a
+  /// pending swap will release has to stand before the jam starts.
+  SeatState displayState(SkaterSeat seat) =>
+      swapTimeAtJamStart(seat) == Duration.zero
+      ? SeatState.standing
+      : seat.state;
 
   void setJamInfo(int period, int jam) {
     periodNumber = period;
@@ -606,6 +844,7 @@ class PenaltyBoxState extends ChangeNotifier {
     for (var i = 1; i < penaltyCount; i++) {
       seat.addPenalty();
     }
+    _recordSeated(seat);
     if (jamRunning) {
       seat.isRunning = true;
       if (position == SkaterPosition.jammer) _applyJammerArrivalSync(seat);
@@ -624,6 +863,7 @@ class PenaltyBoxState extends ChangeNotifier {
     seat.unmatchedPenalties = 1;
     seat.arrivedBetweenJams = !jamRunning;
     seat.isRunning = jamRunning;
+    _recordSeated(seat);
     if (jamRunning && seat.position == SkaterPosition.jammer) {
       _applyJammerArrivalSync(seat);
     }
@@ -644,7 +884,8 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.skaterNumber = number;
     }
     if (position != null) seat.position = position;
-    addKnownNumber(seat.teamIndex, number);
+    history.updated(seat);
+    addTypedNumber(seat.teamIndex, number);
     notifyListeners();
   }
 
@@ -653,11 +894,13 @@ class PenaltyBoxState extends ChangeNotifier {
     if (jamRunning && !seat.isRunning) {
       seat.isRunning = true;
     }
+    history.updated(seat, const TripNote(TripNoteKind.penaltyAdded));
     notifyListeners();
   }
 
   void adjustTime(SkaterSeat seat, Duration delta) {
-    final newTime = seat.timeRemaining + delta;
+    final oldTime = seat.timeRemaining;
+    final newTime = oldTime + delta;
     seat.timeRemaining = newTime.isNegative
         ? Duration.zero
         : newTime > const Duration(minutes: 5)
@@ -668,6 +911,12 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.isRunning = true;
     }
     if (seat.timeRemaining <= Duration.zero) seat.isRunning = false;
+    final adjusted = Duration(
+      seconds: ((seat.timeRemaining - oldTime).inMilliseconds / 1000).round(),
+    );
+    if (adjusted != Duration.zero) {
+      history.updated(seat, TripNote(TripNoteKind.timeAdjusted, adjusted));
+    }
     notifyListeners();
   }
 
@@ -678,10 +927,12 @@ class PenaltyBoxState extends ChangeNotifier {
       seat.timeRemaining = Duration.zero;
       seat.isRunning = false;
     }
+    history.updated(seat, const TripNote(TripNoteKind.penaltyRemoved));
     notifyListeners();
   }
 
   void clearSeat(SkaterSeat seat) {
+    _recordReleased(seat);
     _endJammerTrip(seat);
     final teamQueue = queueForTeam(seat.teamIndex);
     if (teamQueue.isNotEmpty && seat.position != SkaterPosition.jammer) {
@@ -693,6 +944,7 @@ class PenaltyBoxState extends ChangeNotifier {
         arrivedBetween: !jamRunning,
       );
       if (jamRunning) seat.isRunning = true;
+      _recordSeated(seat);
     } else {
       seat.clear();
     }
@@ -723,7 +975,13 @@ class PenaltyBoxState extends ChangeNotifier {
 
   void toggleSeatTimer(SkaterSeat seat) {
     if (!seat.isOccupied || seat.timeRemaining <= Duration.zero) return;
+    // Time served before the jam starts would change what the swap leaves.
+    if (!seat.isRunning && swapTimeAtJamStart(seat) != null) return;
     seat.isRunning = !seat.isRunning;
+    history.updated(
+      seat,
+      TripNote(seat.isRunning ? TripNoteKind.started : TripNoteKind.paused),
+    );
     notifyListeners();
   }
 
