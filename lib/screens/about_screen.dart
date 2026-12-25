@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -10,21 +9,20 @@ const contactEmail = 'info@jamready.net';
 const developerCredit = 'Smithsonian (Ryan Smith)';
 
 /// The git tag this build was cut from (e.g. "v2.0.0-beta3"), injected with
-/// `--dart-define=RELEASE_TAG=<tag>` by the release builds. Empty otherwise.
+/// `--dart-define=RELEASE_TAG=<tag>` by the GitHub release APK builds. Empty in
+/// store builds, as a beta one can be promoted to the final release unchanged.
 const releaseTag = String.fromEnvironment('RELEASE_TAG');
 
 /// Tagged builds show the tag without its leading "v" (e.g. "2.0.0-beta3"),
-/// other release builds show only the marketing version (e.g. "2.0.0"), and
-/// local/debug builds include the build number (e.g. "2.0.0+8").
+/// others show the version and build number (e.g. "2.0.0 (8)").
 String formatAppVersion(
   String version,
   String buildNumber, {
-  bool isRelease = kReleaseMode,
   String tag = releaseTag,
 }) => switch (tag) {
   final t when t.isNotEmpty => t.replaceFirst(RegExp('^v'), ''),
-  _ when isRelease || buildNumber.isEmpty => version,
-  _ => '$version+$buildNumber',
+  _ when buildNumber.isEmpty => version,
+  _ => '$version ($buildNumber)',
 };
 
 class AboutScreen extends StatelessWidget {

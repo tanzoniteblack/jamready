@@ -1,8 +1,17 @@
 #!/usr/bin/env zsh
-# Create a new release: bumps pubspec version, generates a changelog via claude,
-# commits, tags, and opens a release PR against main. Once you merge the PR
-# (with a merge commit), the tag is pushed to trigger the GitHub Actions
-# release workflow — the script can wait and do that for you.
+# Create a new release. Pushing its tag triggers the GitHub Actions release
+# workflow. Changelogs are generated via claude.
+#
+#   promote      Tags the commit of the last pre-release as the final release, so
+#                the store builds that were tested can ship unchanged. That
+#                commit must be merged into main (with a merge commit).
+#   pre-release  Bumps the pubspec version, commits and tags. On a feature branch,
+#                pushes the branch and tag right away and opens a PR if needed.
+#   stable       Bumps, commits and tags like a pre-release, without a beta first.
+#                Only from main.
+#
+# On main, bumps go through a release PR. The tag is pushed once you merge it
+# (with a merge commit) — the script can wait and do that for you.
 #
 # Usage: ./scripts/release.sh
 
@@ -34,12 +43,10 @@ bump_version() {
   esac
 }
 
-# Returns the most recent tag reachable from HEAD matching the given
-# extended-regex pattern, or empty. Tags only on other branches (e.g. an
-# experimental v2.0.0-jambox) are ignored so they don't skew version bumps
-# or the changelog range.
+# Returns the release tag nearest to the given commit, or empty. Takes extra
+# `git describe` options, e.g. --exclude '*-*' for stable releases only.
 last_tag() {
-  git tag -l --merged HEAD | sort -rV | grep -E "$1" | head -1 || true
+  git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$@" 2>/dev/null || true
 }
 
 # Given a tag like v1.0.0-rc1, echo the base semver (1.0.0).
@@ -99,8 +106,9 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
 fi
 
 BASE_BRANCH=main
-if [[ "$(git branch --show-current)" != "$BASE_BRANCH" ]]; then
-  echo "error: run releases from $BASE_BRANCH" >&2
+BRANCH=$(git branch --show-current)
+if [[ -z "$BRANCH" ]]; then
+  echo "error: not on a branch" >&2
   exit 1
 fi
 
@@ -108,8 +116,80 @@ fi
 # Release type
 # ---------------------------------------------------------------------------
 
-RELEASE_TYPE=$(printf "stable\npre-release (beta/rc)" | pick "Release type") || { echo "Aborted."; exit 0; }
-[[ "$RELEASE_TYPE" == stable ]] && BETA=false || BETA=true
+# The pre-release in progress, if any: the nearest tag, unless it's already final.
+LAST_PRERELEASE=$(last_tag HEAD)
+if [[ "$LAST_PRERELEASE" != *-* ]] ||
+  git rev-parse -q --verify "refs/tags/v$(prerelease_base "$LAST_PRERELEASE")" >/dev/null; then
+  LAST_PRERELEASE=""
+fi
+
+RELEASE_TYPES=()
+[[ -n "$LAST_PRERELEASE" ]] &&
+  RELEASE_TYPES+=("promote $LAST_PRERELEASE → v$(prerelease_base "$LAST_PRERELEASE")")
+RELEASE_TYPES+=("pre-release (beta/rc)")
+[[ "$BRANCH" == "$BASE_BRANCH" ]] && RELEASE_TYPES+=("stable")
+
+RELEASE_TYPE=$(print -l -- "${RELEASE_TYPES[@]}" | pick "Release type") || { echo "Aborted."; exit 0; }
+[[ "$RELEASE_TYPE" == pre-release* ]] && BETA=true || BETA=false
+
+# ---------------------------------------------------------------------------
+# Changelog via claude
+# ---------------------------------------------------------------------------
+
+# Sets CHANGELOG to a changelog for $TAG covering the given commit range, after
+# letting you edit it.
+write_changelog() {
+  local range="$1" commits prompt
+  echo "Generating changelog for $range..."
+  commits=$(git log "$range" --no-merges --pretty=format:"- %s")
+
+  if [ -z "$commits" ]; then
+    CHANGELOG="No changes since last release."
+  else
+    prompt="Write a concise, human-readable changelog for $TAG of JamReady, a Roller Derby jam timer app. Use plain markdown. Focus on user-facing changes. Group related items under short headings if it helps. Omit purely internal refactors and test-only changes unless significant. Return only the changelog text — no preamble, no code fences."
+    CHANGELOG=$(echo "$commits" | claude -p "$prompt")
+  fi
+
+  while true; do
+    echo ""
+    echo "--- Changelog ---"
+    echo "$CHANGELOG"
+    echo "-----------------"
+    echo ""
+    confirm "Proceed with this changelog?" && break
+    CHANGELOG=$(edit_text "$CHANGELOG")
+    [[ -n "${CHANGELOG//[[:space:]]/}" ]] || { echo "Changelog is empty. Aborted."; exit 0; }
+  done
+}
+
+# Tags the given commit as $TAG. verbatim keeps markdown headings, which the
+# default cleanup strips as comments.
+create_tag() {
+  git tag -a "$TAG" --cleanup=verbatim -m "$CHANGELOG" "$1"
+}
+
+# ---------------------------------------------------------------------------
+# Promote a tested pre-release
+# ---------------------------------------------------------------------------
+
+if [[ "$RELEASE_TYPE" == promote* ]]; then
+  TAG="v$(prerelease_base "$LAST_PRERELEASE")"
+  RELEASE_COMMIT=$(git rev-parse "$LAST_PRERELEASE^{commit}")
+
+  git fetch -q origin "$BASE_BRANCH"
+  if ! git merge-base --is-ancestor "$RELEASE_COMMIT" "origin/$BASE_BRANCH"; then
+    echo "error: $LAST_PRERELEASE is not in origin/$BASE_BRANCH — merge its PR first, with a merge commit" >&2
+    exit 1
+  fi
+
+  write_changelog "$(last_tag --exclude '*-*' "$RELEASE_COMMIT")..$RELEASE_COMMIT"
+  confirm "Tag $LAST_PRERELEASE's commit as $TAG and push it?" || { echo "Aborted."; exit 0; }
+  create_tag "$RELEASE_COMMIT"
+  git push origin "refs/tags/$TAG"
+  echo ""
+  echo "Pushed $TAG. Release the store builds you tested; don't rebuild them."
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # Version
@@ -120,15 +200,10 @@ CURRENT_NAME=$(version_name "$CURRENT_FULL")
 CURRENT_BUILD=$(build_number "$CURRENT_FULL")
 NEW_BUILD=$((CURRENT_BUILD + 1))
 
-# When creating a pre-release, check if the last tag is also a pre-release so we
-# can offer "same version, next suffix" (e.g. rc1 → rc2) as the default option.
+# When a pre-release is already in progress, offer "same version, next suffix"
+# (e.g. rc1 → rc2) as the default option.
 DEFAULT_SUFFIX=""
-LAST_PRERELEASE=""
-if $BETA; then
-  LAST_PRERELEASE=$(last_tag '^v[0-9]+\.[0-9]+\.[0-9]+-')
-fi
-
-if [[ -n "$LAST_PRERELEASE" ]]; then
+if $BETA && [[ -n "$LAST_PRERELEASE" ]]; then
   PREV_BASE=$(prerelease_base "$LAST_PRERELEASE")
   NEXT_SUFFIX=$(next_prerelease_suffix "$LAST_PRERELEASE")
   # "same" only makes sense when the suffix has a number to increment
@@ -172,43 +247,13 @@ echo "  Tag     : $TAG"
 echo ""
 confirm "Continue?" || { echo "Aborted."; exit 0; }
 
-# ---------------------------------------------------------------------------
-# Changelog via claude
-# ---------------------------------------------------------------------------
-
+# Pre-release changelogs cover commits since the last tag of any kind, stable
+# ones since the last stable release only.
 if $BETA; then
-  # Beta changelog covers commits since the last tag of any kind
-  LAST_TAG=$(last_tag '^v[0-9]+\.[0-9]+\.[0-9]+')
+  write_changelog "$(last_tag HEAD)..HEAD"
 else
-  # Stable changelog covers commits since the last stable release only
-  LAST_TAG=$(last_tag '^v[0-9]+\.[0-9]+\.[0-9]+$')
+  write_changelog "$(last_tag --exclude '*-*' HEAD)..HEAD"
 fi
-
-if [ -n "$LAST_TAG" ]; then
-  echo "Generating changelog from $LAST_TAG → HEAD..."
-  COMMITS=$(git log "${LAST_TAG}..HEAD" --pretty=format:"- %s")
-else
-  echo "No previous tag found — generating changelog from full history..."
-  COMMITS=$(git log --pretty=format:"- %s")
-fi
-
-if [ -z "$COMMITS" ]; then
-  CHANGELOG="No changes since last release."
-else
-  PROMPT="Write a concise, human-readable changelog for $TAG of JamReady, a Roller Derby jam timer app. Use plain markdown. Focus on user-facing changes. Group related items under short headings if it helps. Omit purely internal refactors and test-only changes unless significant. Return only the changelog text — no preamble, no code fences."
-  CHANGELOG=$(echo "$COMMITS" | claude -p "$PROMPT")
-fi
-
-while true; do
-  echo ""
-  echo "--- Changelog ---"
-  echo "$CHANGELOG"
-  echo "-----------------"
-  echo ""
-  confirm "Proceed with this changelog?" && break
-  CHANGELOG=$(edit_text "$CHANGELOG")
-  [[ -n "${CHANGELOG//[[:space:]]/}" ]] || { echo "Changelog is empty. Aborted."; exit 0; }
-done
 
 # ---------------------------------------------------------------------------
 # Commit and tag
@@ -219,12 +264,35 @@ rm -f "$PUBSPEC.bak"
 
 git add "$PUBSPEC"
 git commit -m "Bump version to $TAG"
-# verbatim keeps markdown headings, which the default cleanup strips as comments
-git tag -a "$TAG" --cleanup=verbatim -m "$CHANGELOG"
+create_tag HEAD
 
 echo ""
 echo "Created commit and annotated tag $TAG."
 echo ""
+
+# ---------------------------------------------------------------------------
+# Pre-release from a feature branch
+# ---------------------------------------------------------------------------
+
+if [[ "$BRANCH" != "$BASE_BRANCH" ]]; then
+  confirm "Push $BRANCH and $TAG?" || {
+    echo "Nothing pushed. To publish later:"
+    echo "  git push --atomic -u origin $BRANCH refs/tags/$TAG"
+    exit 0
+  }
+  git push --atomic -u origin "$BRANCH" "refs/tags/$TAG"
+
+  if [[ -z "$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open --json url -q '.[].url')" ]] &&
+    confirm "Open a PR to $BASE_BRANCH?"; then
+    gh pr create --base "$BASE_BRANCH" --head "$BRANCH" --title "Release $TAG" \
+      --body "**Merge with \"Create a merge commit\"** (not squash/rebase) so the tagged commit stays in \`$BASE_BRANCH\`'s history and can be promoted to the final release.
+
+$CHANGELOG"
+  fi
+  echo ""
+  echo "Pushed $TAG. GitHub Actions will build and publish the pre-release."
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # Release PR and tag push

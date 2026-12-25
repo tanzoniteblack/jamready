@@ -1,10 +1,15 @@
-# The release tag the working tree matches (e.g. v2.0.0-beta3), shown on the
-# About screen. Empty when the code differs from the nearest tag, in which case
-# the app shows the pubspec version.
-RELEASE_TAG := $(shell ./scripts/release-tag.sh)
-DART_DEFINES := --dart-define=RELEASE_TAG=$(RELEASE_TAG)
+.PHONY: check-release-tag unit integration test serve-web screenshots build-scoreboards test-scoreboards build-ios build-android release
 
-.PHONY: unit integration test serve-web screenshots build-scoreboards test-scoreboards build-ios build-android release
+# Store builds are only made from a tagged release, so that a tested beta build
+# can be promoted to the final release as is. The tag isn't put in the app, or
+# the final release would call itself a beta.
+check-release-tag:
+	@tag=$$(./scripts/release-tag.sh); \
+	if [ -z "$$tag" ]; then \
+		echo "error: the working tree doesn't match a release tag - run scripts/release.sh first" >&2; \
+		exit 1; \
+	fi; \
+	echo "Building $$tag"
 
 # Run unit and widget tests only (fast, no device required)
 unit:
@@ -35,14 +40,14 @@ test-scoreboards: build-scoreboards
 	./scripts/test-scoreboards.sh
 
 # Build iOS release archive only (tests must pass first)
-build-ios: test
-	flutter build ipa $(DART_DEFINES)
+build-ios: check-release-tag test
+	flutter build ipa
 
 # Build Android App Bundle only (tests must pass first)
-build-android: test
-	flutter build appbundle --release $(DART_DEFINES)
+build-android: check-release-tag test
+	flutter build appbundle --release
 
 # Run all tests against all scoreboard versions, then build both release artifacts
-release: test test-scoreboards
-	flutter build ipa $(DART_DEFINES)
-	flutter build appbundle --release $(DART_DEFINES)
+release: check-release-tag test test-scoreboards
+	flutter build ipa
+	flutter build appbundle --release

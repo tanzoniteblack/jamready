@@ -5,9 +5,11 @@
 - Functional programming is encouraged.
 
 # Releases
-- Cut a release with `scripts/release.sh`: it bumps `pubspec.yaml`, tags, and opens the release PR.
-- Build the release artifacts with the Makefile (`make release`, or `make build-ios` / `make build-android`), never with a bare `flutter build`. The Makefile passes the matching git tag via `--dart-define=RELEASE_TAG`, so the About screen shows e.g. `2.0.0-beta3`.
-- Build after the release PR is merged and with a clean working tree; otherwise `scripts/release-tag.sh` finds no matching tag and the app shows only the pubspec version.
+- Cut a release with `scripts/release.sh`. A pre-release bumps `pubspec.yaml` and tags, either from a feature branch (pushed right away) or from `main` (through a release PR).
+- Merge PRs containing a release tag with a merge commit, so the tagged commit ends up in `main`.
+- When a pre-release is good, use the script's "promote" option. It tags the same commit as the final release, so the tested store builds ship as they are. Don't rebuild them.
+- Build the store artifacts with the Makefile (`make release`, or `make build-ios` / `make build-android`), never with a bare `flutter build`. It refuses to build unless the working tree matches a release tag.
+- Store builds show the version and build number on the About screen (`2.1.0 (13)`), as a beta build can become the final release. APKs on GitHub show their tag (`2.1.0-beta1`).
 
 # Tests
 
